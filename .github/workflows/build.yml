@@ -729,4 +729,1226 @@ jobs:
              val label = et.text.toString().trim().ifEmpty { "Login" }; val pn = "L" + System.currentTimeMillis()
              val arr = loadAccounts(); arr.put(JSONObject().put("p", pn).put("l", label).put("s", JSONArray().put(key))); saveAccounts(arr)
              openInProfile(url, pn)
-            }.setNegativeB
+            }.setNegativeButton("Cancel", null).show()
+           }
+           private fun openInProfile(url: String, prof: String) {
+            val oldTab = tabs.getOrNull(cur)
+            newTab(prof); val nt = tabs.last(); nt.entry = siteKey(Uri.parse(url).host ?: ""); nt.mode = curMode()
+            if (oldTab != null && oldTab.home && tabs.size > 1) { tabs.remove(oldTab); content.removeView(oldTab.web); try { oldTab.web.destroy() } catch (e: Exception) { }; deleteProfileLater(oldTab.profile) }
+            cur = -1; showTab(tabs.indexOf(nt)); openDirect(url)
+           }
+           private val loginRe = Regex("(login|log-in|signin|sign-in|sign_in|signup|session|servicelogin|oauth|identifier|accounts\\.)", RegexOption.IGNORE_CASE)
+           private fun loginWatch(view: WebView, url: String) {
+            val t = tabs.firstOrNull { it.web === view } ?: return
+            if (!multiProfile || t.profile.isEmpty() || t.askedSave || t.home || !url.startsWith("http")) return
+            val u = Uri.parse(url); val where = (u.host ?: "") + (u.path ?: "")
+            if (loginRe.containsMatchIn(where)) { t.sawLogin = true; return }
+            if (t.sawLogin) {
+             t.askedSave = true
+             if (t.profile in savedProfileNames()) return
+             mainHandler.postDelayed({ if (tabs.getOrNull(cur) === t) askSaveLogin(t) }, 1500)
+            }
+           }
+           private fun askSaveLogin(t: Tab) {
+            val key = siteKey(Uri.parse(t.web.url ?: "").host ?: "")
+            dlg().setTitle("Save this login?").setMessage("You just signed in on " + key + ". Save it, so next time you can choose this login when you open " + key + ".").setPositiveButton("Save") { _, _ -> saveLoginDialog() }.setNegativeButton("Not now", null).show()
+           }
+           private fun saveLoginDialog() {
+            val t = tabs.getOrNull(cur)
+            if (!multiProfile) { toast("Update Android System WebView to use saved logins"); return }
+            if (t == null || t.home || t.profile.isEmpty()) { toast("Open a site and sign in first"); return }
+            val keyNow = siteKey(Uri.parse(t.web.url ?: "").host ?: ""); val a0 = loadAccounts(); var existing = ""
+            for (i in 0 until a0.length()) { val o = a0.getJSONObject(i); if (o.optString("p") == t.profile) existing = o.optString("l") }
+            val et = EditText(this).apply { hint = "e.g. your email or a name"; isSingleLine = true; setTextColor(col.text); setHintTextColor(col.sec); setText(existing); setPadding(dp(20), dp(12), dp(20), dp(12)) }
+            dlg().setTitle("Save login for " + keyNow).setMessage("Name this login. Next time you open " + keyNow + " you can choose it.").setView(et).setPositiveButton("Save") { _, _ ->
+             val label = et.text.toString().trim().ifEmpty { "Login" }; val arr = loadAccounts(); var obj: JSONObject? = null
+             for (i in 0 until arr.length()) { val o = arr.getJSONObject(i); if (o.optString("p") == t.profile) obj = o }
+             val o2 = obj ?: JSONObject().put("p", t.profile).put("s", JSONArray()).also { arr.put(it) }
+             o2.put("l", label); val sites = o2.getJSONArray("s"); val have = HashSet<String>(); for (j in 0 until sites.length()) have.add(sites.getString(j))
+             for (k in listOf(keyNow, t.entry)) if (k.isNotEmpty() && have.add(k)) sites.put(k)
+             saveAccounts(arr); try { cookiesFor(t.profile).flush() } catch (e: Exception) { }; toast("Login saved: " + label)
+            }.setNegativeButton("Cancel", null).show()
+           }
+           private fun manageLogins() {
+            val a = loadAccounts(); if (a.length() == 0) { toast("No saved logins yet. Sign in, then Menu > Save login for this site"); return }
+            val labels = Array(a.length()) { i -> val o = a.getJSONObject(i); val sites = o.optJSONArray("s"); val sl = if (sites == null) "" else (0 until sites.length()).joinToString(", ") { sites.getString(it) }; o.optString("l").ifEmpty { "Login" } + "  (" + sl + ")" }
+            dlg().setTitle("Saved logins - tap one to delete").setItems(labels) { _, i ->
+             val o = a.getJSONObject(i)
+             dlg().setTitle("Delete this login?").setMessage(o.optString("l") + "\nIts saved sign-in will be removed from this app.").setPositiveButton("Delete") { _, _ ->
+              val pn = o.optString("p"); val n = JSONArray(); for (j in 0 until a.length()) if (j != i) n.put(a.getJSONObject(j)); saveAccounts(n)
+              if (tabs.none { it.profile == pn }) try { ProfileStore.getInstance().deleteProfile(pn) } catch (e: Exception) { }
+              toast("Deleted")
+             }.setNegativeButton("Cancel", null).show()
+            }.setNegativeButton("Close", null).show()
+           }
+           private fun closeTab(pos: Int) {
+            if (pos !in tabs.indices) return
+            if (tabs.size > 1) { val removed = tabs.removeAt(pos); content.removeView(removed.web); removed.web.destroy(); deleteProfileLater(removed.profile); val next = when { cur == pos -> minOf(pos, tabs.size - 1); cur > pos -> cur - 1; else -> cur }; if (cur == pos) cur = -1; showTab(next) }
+            else { tabs[0].home = true; tabs[0].thumb = null; refresh(); hidePages(); return }
+            findViewById<TextView>(R.id.tabsTitle).text = "Tabs (${tabs.size})"; tabsAdapter.notifyDataSetChanged()
+           }
+
+           inner class TabsAdapter : BaseAdapter() {
+            override fun getCount() = tabs.size; override fun getItem(position: Int) = tabs[position]; override fun getItemId(position: Int) = position.toLong()
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+             val t = tabs[position]; val isCur = position == cur
+             val card = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; background = shape(col.card, 14, if (isCur) 0xFF2D7FF9.toInt() else col.stroke, if (isCur) dp(2) else dp(1)); setPadding(dp(2), dp(2), dp(2), dp(2)) }
+             val header = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(4), dp(4), dp(4)) }
+             val title = TextView(this@MainActivity).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f); text = if (t.home) "Home" else (t.web.title?.takeIf { it.isNotBlank() } ?: t.web.url ?: "Tab"); textSize = 13f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setTextColor(col.text); if (isCur) setTypeface(null, Typeface.BOLD) }
+             val closeBtn = TextView(this@MainActivity).apply { text = "\u2715"; textSize = 14f; setTextColor(col.sec); setPadding(dp(8), dp(4), dp(8), dp(4)); setOnClickListener { closeTab(position) } }
+             header.addView(title); header.addView(closeBtn); card.addView(header)
+             val previewBox = FrameLayout(this@MainActivity).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) dp(125) else dp(165)); background = shape(col.bg, 10) }
+             val bmp = t.thumb
+             if (!t.home && bmp != null) previewBox.addView(ImageView(this@MainActivity).apply { layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT); scaleType = ImageView.ScaleType.CENTER_CROP; setImageBitmap(bmp) })
+             else if (t.home) previewBox.addView(ImageView(this@MainActivity).apply { layoutParams = FrameLayout.LayoutParams(dp(56), dp(56)).apply { gravity = Gravity.CENTER }; setImageResource(R.drawable.ic_logo) })
+             else previewBox.addView(TextView(this@MainActivity).apply { layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER }; setPadding(dp(12), dp(8), dp(12), dp(8)); text = Uri.parse(t.web.url ?: "").host ?: "Tab"; textSize = 13f; setTextColor(col.sec) })
+             card.addView(previewBox); card.setOnClickListener { showTab(position); hidePages() }; return card
+            }
+           }
+
+           private val FILE_EXTS = setOf("mp3", "m4a", "flac", "wav", "aac", "ogg", "opus", "mp4", "mkv", "webm", "avi", "mov", "3gp", "zip", "rar", "7z", "tar", "gz", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "apk", "exe", "iso", "txt", "jpg", "jpeg", "png", "gif", "webp")
+           private fun shareUrl(u: String) { val it2 = Intent(Intent.ACTION_SEND); it2.type = "text/plain"; it2.putExtra(Intent.EXTRA_TEXT, u); startActivity(Intent.createChooser(it2, "Share")) }
+           private fun downloadPageText(w: WebView) {
+            val pageUrl = w.url ?: ""; val title = w.title ?: ""
+            w.evaluateJavascript("(function(){var b=document.body||document.documentElement;return b?(b.innerText||b.textContent||''):'';})();") { raw ->
+             val text = try { (JSONTokener(raw).nextValue() as? String) ?: "" } catch (e: Exception) { "" }
+             if (text.isBlank()) { toast("No text found on this page") }
+             else {
+              val seg = Uri.parse(pageUrl).lastPathSegment ?: ""; val rawFile = (title.isEmpty() || title.startsWith("http") || title.contains("/")) && seg.contains('.')
+              val fname = if (rawFile) sanitizeName(seg).take(80) else sanitizeName(title.ifEmpty { Uri.parse(pageUrl).host ?: "page" }).take(60).ifEmpty { "page" } + ".txt"
+              val body = if (rawFile) text else text + "\n\n" + pageUrl
+              Thread { val r = saveTextToDownloads(fname, body); runOnUiThread { toast(if (r != null) "Saved: " + r else "Could not save the text file") } }.start()
+             }
+            }
+           }
+           private fun selectTextNative(w: WebView, fallbackText: String) {
+            skipMenuOnce = true
+            val x = lastTx; val y = lastTy; val dt = android.os.SystemClock.uptimeMillis()
+            val down = MotionEvent.obtain(dt, dt, MotionEvent.ACTION_DOWN, x, y, 0); w.dispatchTouchEvent(down); down.recycle()
+            mainHandler.postDelayed({
+             val t2 = android.os.SystemClock.uptimeMillis(); val up = MotionEvent.obtain(dt, t2, MotionEvent.ACTION_UP, x, y, 0); w.dispatchTouchEvent(up); up.recycle(); skipMenuOnce = false
+             w.evaluateJavascript("String(window.getSelection?window.getSelection():'')") { raw ->
+              val sel = try { (JSONTokener(raw).nextValue() as? String) ?: "" } catch (e: Exception) { "" }
+              if (sel.isBlank() && fallbackText.isNotBlank()) { (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("text", fallbackText)); toast("Could not start text selection - the text was copied instead") }
+             }
+            }, 900)
+           }
+           private fun downloadBestImage(imgUrl: String, page: String, profile: String, ua: String) {
+            val alts = ArrayList<String>(imgAlts); if (imgUrl.isNotEmpty() && imgUrl !in alts) alts.add(imgUrl)
+            toast("Finding the best quality...")
+            Thread {
+             var chosen = ""; var ctype = ""
+             for (u in alts.take(6)) { try { val c = openFollow(u, ua, 0L, profile, page); val ct = (c.contentType ?: "").lowercase(Locale.US); c.disconnect(); if (ct.startsWith("image/")) { chosen = u; ctype = ct.substringBefore(';'); break } } catch (e: Exception) { } }
+             val fin = chosen.ifEmpty { imgUrl }
+             runOnUiThread { startDirect(fin, ua, null, ctype.ifEmpty { "image/jpeg" }, page, profile) }
+            }.start()
+           }
+           private fun showTextMenu(w: WebView, pageUrl: String) {
+            val seg = Uri.parse(pageUrl).lastPathSegment ?: ""
+            val fileLike = pageUrl.startsWith("http") && seg.contains('.') && seg.substringAfterLast('.').length in 1..5
+            val labels = ArrayList<String>(); val acts = ArrayList<Int>()
+            if (fileLike) { labels.add("Download this file (" + seg.take(30) + ")"); acts.add(3) }
+            labels.add("Download text"); acts.add(0); labels.add("Select text (copy / select all / share)"); acts.add(1); labels.add("Share page"); acts.add(2)
+            dlg().setTitle((w.title ?: pageUrl).take(60)).setItems(labels.toTypedArray()) { _, i ->
+             when (acts[i]) {
+              0 -> downloadPageText(w)
+              1 -> selectTextNative(w, "")
+              2 -> shareUrl(pageUrl)
+              3 -> startDirect(pageUrl, w.settings.userAgentString ?: MOBILE_UA, null, null, pageUrl, tabs.getOrNull(cur)?.profile ?: "")
+             }
+            }.setNegativeButton("Cancel", null).show()
+           }
+           private fun showImageMenu(imgUrl: String, page: String, profile: String, ua: String) {
+            val items2 = arrayOf("Download image (best quality)", "Download image (as shown)", "Share image link")
+            dlg().setTitle("Image").setItems(items2) { _, i ->
+             when (i) { 0 -> downloadBestImage(imgUrl, page, profile, ua); 1 -> startDirect(imgUrl, ua, null, "image/jpeg", page, profile); 2 -> shareUrl(imgUrl) }
+            }.setNegativeButton("Cancel", null).show()
+           }
+           private fun showLinkMenu(url: String, linkText: String, sourceUrl: String, sourceLinks: Set<String>, profile: String, webUa: String, imgUrl: String = "") {
+            val name = sanitizeName(linkText).ifEmpty { guessNameFromUrl(url) }
+            val isFile = urlExt(url) in FILE_EXTS
+            val labels = ArrayList<String>(); val acts = ArrayList<Int>()
+            if (isFile) { labels.add("Download file"); acts.add(1) } else { labels.add("Download folder"); acts.add(0) }
+            if (imgUrl.startsWith("http") && !isFile) { labels.add("Download image (best quality)"); acts.add(5) }
+            labels.add("Download text"); acts.add(2); labels.add("Select text (copy / select all / share)"); acts.add(3); labels.add("Share page"); acts.add(4)
+            dlg().setTitle(name.take(60)).setItems(labels.toTypedArray()) { _, i ->
+             when (acts[i]) {
+              0 -> handleLongPressLink(url, linkText, sourceUrl, sourceLinks, profile, webUa)
+              1 -> { if (isAudioUrl(url)) startDirectNamed(url, name, sourceUrl, profile, "", true, webUa) else startDirect(url, webUa, null, null, sourceUrl, profile) }
+              5 -> downloadBestImage(imgUrl, sourceUrl, profile, webUa)
+              2 -> { val ww = tabs.getOrNull(cur)?.web; if (ww != null) downloadPageText(ww) }
+              3 -> { val ww = tabs.getOrNull(cur)?.web; if (ww != null) selectTextNative(ww, linkText.trim().ifEmpty { url }) }
+              4 -> shareUrl(url)
+             }
+            }.setNegativeButton("Cancel", null).show()
+           }
+           private fun saveTextToDownloads(fileName: String, text: String): String? {
+            return try {
+             val mime = "text/plain"; val tree = prefs.getString("folder", "") ?: ""; val outName = uniqueSavedName(fileName, "")
+             var uri: Uri? = null
+             if (tree.isNotEmpty()) try { val t = Uri.parse(tree); val parent = DocumentsContract.buildDocumentUriUsingTree(t, DocumentsContract.getTreeDocumentId(t)); uri = DocumentsContract.createDocument(contentResolver, parent, mime, outName) } catch (e: Exception) { uri = null }
+             if (uri == null) uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, outName); put(MediaStore.MediaColumns.MIME_TYPE, mime); put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS) })
+             val u = uri ?: return null
+             contentResolver.openOutputStream(u)?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+             outName
+            } catch (e: Exception) { null }
+           }
+           private fun handleLongPressLink(url: String, linkText: String, sourceUrl: String, sourceLinks: Set<String>, profile: String, webUa: String) {
+            val cleanName = sanitizeName(linkText).ifEmpty { guessNameFromUrl(url) }
+            if (isAudioUrl(url)) { dlg().setTitle(cleanName).setMessage("Download this audio file?").setPositiveButton("Download") { _, _ -> startDirectNamed(url, cleanName, sourceUrl, profile, "", true, webUa) }.setNegativeButton("Cancel", null).show(); return }
+            val cancelled = AtomicBoolean(false); val wait = dlg().setTitle(cleanName).setMessage("Scanning folder & songs...").setCancelable(true).setOnCancelListener { cancelled.set(true) }.show()
+            Thread {
+             try {
+              val (finalUrl, doc) = fetchHtml(url, webUa, profile, sourceUrl, cancelled); if (cancelled.get()) return@Thread
+              val tmpl = HashSet<String>(); val needRootFetch = sourceLinks.isEmpty() || (sourceUrl.isNotEmpty() && normUrl(finalUrl) == normUrl(sourceUrl))
+              if (sourceUrl.isNotEmpty() && normUrl(finalUrl) != normUrl(sourceUrl)) tmpl.addAll(sourceLinks)
+              if (needRootFetch) { val parsed = Uri.parse(finalUrl); val rootUrl = "${parsed.scheme ?: "https"}://${parsed.host ?: ""}/"; if (normUrl(rootUrl) != normUrl(finalUrl)) try { val (_, rootDoc) = fetchHtml(rootUrl, webUa, profile, finalUrl, cancelled); for (a in rootDoc.select("a[href]")) { val h = a.absUrl("href"); if (h.startsWith("http")) tmpl.add(normUrl(h)) } } catch (e: Exception) { } }
+              if (cancelled.get()) return@Thread
+              val ignore = HashSet<String>(tmpl); if (sourceUrl.isNotEmpty()) ignore.add(normUrl(sourceUrl)); ignore.add(normUrl(finalUrl))
+              val res = analyzePage(doc, finalUrl, ignore)
+              runOnUiThread {
+               if (cancelled.get() || !wait.isShowing) return@runOnUiThread; wait.dismiss()
+               if (res.audios.isEmpty() && res.folders.isEmpty()) toast("No MP3 files or subfolders found in $cleanName")
+               else showWebBrowser(cleanName, finalUrl, res, ignore, webUa, profile)
+              }
+             } catch (e: Exception) { runOnUiThread { if (wait.isShowing) wait.dismiss(); if (!cancelled.get()) toast("Could not scan folder: ${e.message}") } }
+            }.start()
+           }
+
+           private fun isChallengeHtml(html: String): Boolean { val low = html.take(4000).lowercase(Locale.US); return low.contains("just a moment") || low.contains("cf-browser-verification") || low.contains("challenge-platform") || low.contains("enable javascript and cookies") }
+
+           private fun fetchHtml(url: String, ua: String?, profile: String, referer: String, cancelled: AtomicBoolean): Pair<String, Document> {
+            val host = (Uri.parse(url).host ?: "").lowercase(Locale.US)
+            if (host !in wvOnlyHosts) {
+             try {
+              val conn = openFollow(url, ua, 0L, profile, referer)
+              try {
+               val ct = (conn.contentType ?: "").lowercase(Locale.US); if (ct.isNotEmpty() && !ct.contains("html") && !ct.contains("text") && !ct.contains("xml")) throw Exception("Not an HTML folder page")
+               val finalUrl = conn.url.toString(); val html = conn.inputStream.bufferedReader(Charsets.UTF_8).use { r -> val buf = CharArray(65536); val sb = StringBuilder(); var total = 0; while (total < 1500000) { val n = r.read(buf); if (n < 0) break; sb.append(buf, 0, n); total += n }; sb.toString() }
+               if (!isChallengeHtml(html)) return finalUrl to Jsoup.parse(html, finalUrl)
+              } finally { conn.disconnect() }
+             } catch (e: HttpCodeException) { if (e.code !in WV_FALLBACK_CODES) throw e; if (host.isNotEmpty()) wvOnlyHosts.add(host) }
+            }
+            if (cancelled.get()) throw Exception("Cancelled"); return fetchHtmlViaWebView(url, profile, referer, cancelled)
+           }
+
+           @SuppressLint("SetJavaScriptEnabled")
+           private fun fetchHtmlViaWebView(url: String, profile: String, referer: String, cancelled: AtomicBoolean): Pair<String, Document> {
+            val latch = CountDownLatch(1); val done = AtomicBoolean(false); var resUrl = url; var resHtml = ""; var resErr: String? = null; val holder = arrayOfNulls<WebView>(1)
+            fun cleanup(wv: WebView?) { if (wv != null) { try { wv.stopLoading() } catch (e: Exception) { }; try { wv.destroy() } catch (e: Exception) { } } }
+            fun extract(wv: WebView, attempt: Int) {
+             if (done.get() || cancelled.get()) { if (done.compareAndSet(false, true)) { cleanup(wv); latch.countDown() }; return }
+             wv.evaluateJavascript("(function(){return JSON.stringify({u:location.href,h:document.documentElement.outerHTML});})();") { raw ->
+              if (done.get()) return@evaluateJavascript; var u = url; var h = ""
+              try { val s = JSONTokener(raw).nextValue() as? String; if (!s.isNullOrEmpty()) { val o = JSONObject(s); u = o.optString("u", url); h = o.optString("h", "") } } catch (e: Exception) { }
+              if ((h.length < 150 || isChallengeHtml(h)) && attempt < 6 && !cancelled.get()) mainHandler.postDelayed({ extract(wv, attempt + 1) }, 1200)
+              else if (done.compareAndSet(false, true)) { resUrl = u; resHtml = h; cleanup(wv); latch.countDown() }
+             }
+            }
+            runOnUiThread {
+             if (cancelled.get()) { done.set(true); latch.countDown(); return@runOnUiThread }
+             try {
+              val wv = WebView(this@MainActivity); holder[0] = wv; if (profile.isNotEmpty() && multiProfile) try { WebViewCompat.setProfile(wv, profile) } catch (e: Exception) { }; applyWeb(wv)
+              wv.webViewClient = object : WebViewClient() { override fun onPageFinished(view: WebView?, loadedUrl: String?) { if (!done.get()) mainHandler.postDelayed({ if (!done.get() && view != null) extract(view, 0) }, 350) } }
+              if (referer.isNotEmpty()) wv.loadUrl(url, mapOf("Referer" to referer)) else wv.loadUrl(url)
+             } catch (e: Exception) { resErr = e.message ?: "WebView load error"; done.set(true); latch.countDown() }
+            }
+            latch.await(25, TimeUnit.SECONDS); if (!done.get()) { done.set(true); runOnUiThread { cleanup(holder[0]) } }
+            if (cancelled.get()) throw Exception("Cancelled"); if (resErr != null) throw Exception(resErr); if (resHtml.isEmpty()) throw Exception("Could not load folder page")
+            return resUrl to Jsoup.parse(resHtml, resUrl)
+           }
+
+           private fun findSingleSongRow(el: Element?): Element? { var cur = el?.parent(); var depth = 0; while (cur != null && depth < 6) { val tag = cur.tagName().lowercase(Locale.US); if (tag == "tr" || tag == "li" || tag == "div" || tag == "p") return if (cur.select("a").size <= 6 && cur.select("tr").size <= 1) cur else null; cur = cur.parent(); depth++ }; return null }
+           private fun extractInlineTitle(el: Element?): String {
+            if (el == null) return ""; val stopTags = setOf("br", "tr", "li", "div", "p", "hr", "table")
+            fun scanFrom(anchor: Element): String {
+             var best = ""; fun checkNode(n: Node) { val raw = when (n) { is TextNode -> n.text(); is Element -> n.text(); else -> "" }; val t = sanitizeName(raw); if (!isJunkTitle(t) && t.length > best.length) best = t }
+             var cur: Node? = anchor.nextSibling(); var steps = 0; while (cur != null && steps < 10) { if (cur is Element && cur.tagName().lowercase(Locale.US) in stopTags) break; checkNode(cur); cur = cur.nextSibling(); steps++ }
+             if (best.isNotEmpty()) return best; cur = anchor.previousSibling(); steps = 0
+             while (cur != null && steps < 10) { if (cur is Element && cur.tagName().lowercase(Locale.US) in stopTags) break; checkNode(cur); cur = cur.previousSibling(); steps++ }; return best
+            }
+            val direct = scanFrom(el); if (direct.isNotEmpty()) return direct; val p = el.parent()
+            return if (p != null && p.tagName().lowercase(Locale.US) == "span" && p.select("a").size <= 2) scanFrom(p) else ""
+           }
+           private fun extractRowTitle(row: Element?): String {
+            if (row == null || row.select("a").size > 8) return ""; var best = ""
+            for (a in row.select("a")) { val t = sanitizeName(a.text()); if (!isJunkTitle(t) && t.length > best.length) best = t }; if (best.isNotEmpty()) return best
+            for (el in row.select("td, th, span, font, b, strong, p, div")) { if (el.select("tr").size > 1) continue; val t = sanitizeName(el.ownText().ifEmpty { el.text() }); if (!isJunkTitle(t) && t.length > best.length) best = t }
+            if (best.isNotEmpty()) return best; val rt = sanitizeName(row.text()); return if (!isJunkTitle(rt)) rt else ""
+           }
+
+           private fun analyzePage(doc: Document, baseUrl: String, ignoreUrls: Set<String>): ScanResult {
+            val audios = mutableListOf<FoundLink>(); val seenAudio = HashSet<String>(); val handledRows = HashSet<Element>()
+            fun addAudio(rawUrl: String, rawTitle: String, row: Element?, el: Element?): Boolean {
+             val u = rawUrl.substringBefore('#').trim(); if (!u.startsWith("http")) return false
+             val nu = normUrl(u); if (nu in seenAudio || (row != null && row in handledRows)) return false
+             val cleaned = sanitizeName(rawTitle); val rowFallback = if (isJunkTitle(cleaned)) extractRowTitle(row).ifEmpty { extractInlineTitle(el) } else ""
+             val title = when { !isJunkTitle(cleaned) -> cleaned; rowFallback.isNotEmpty() -> rowFallback; else -> guessNameFromUrl(u) }
+             seenAudio.add(nu); if (row != null) handledRows.add(row); audios.add(FoundLink(u, title)); return true
+            }
+            for (a in doc.select("a[href]")) { val h = a.absUrl("href").substringBefore('#').trim(); if (!h.startsWith("http") || !isAudioUrl(h)) continue; val row = findSingleSongRow(a); val rawT = sanitizeName(a.text()); addAudio(h, if (!isJunkTitle(rawT)) rawT else extractRowTitle(row).ifEmpty { extractInlineTitle(a) }, row, a) }
+            for (el in doc.select("audio[src], source[src]")) { val h = el.absUrl("src"); if (isAudioUrl(h)) addAudio(h, "", findSingleSongRow(el), el) }
+            val mp3Re = Regex("https?://[^'\"\\s)]+\\.(?:mp3|m4a|flac|wav|aac|ogg|opus)(?:\\?[^'\"\\s)]*)?", RegexOption.IGNORE_CASE)
+            val relMp3Re = Regex("['\"]([^'\"]+\\.(?:mp3|m4a|flac|wav|aac|ogg|opus)(?:\\?[^'\"]*)?)['\"]", RegexOption.IGNORE_CASE)
+            for (el in doc.select("[onclick], [data-src], [data-url], [data-file], [data-mp3], [data-audio]")) {
+             val row = findSingleSongRow(el); val rawElText = sanitizeName(el.text()); val title = if (!isJunkTitle(rawElText)) rawElText else extractRowTitle(row).ifEmpty { extractInlineTitle(el) }
+             for (attr in listOf("data-src", "data-url", "data-file", "data-mp3", "data-audio", "onclick")) { val v = el.attr(attr); if (v.isEmpty()) continue; val m = mp3Re.find(v); if (m != null) addAudio(m.value, title, row, el) else { val m2 = relMp3Re.find(v); if (m2 != null) try { addAudio(URL(URL(baseUrl), m2.groupValues[1]).toString(), title, row, el) } catch (e: Exception) { } } }
+            }
+            val sizeInRowRe = Regex("\\b[0-9]+(\\.[0-9]+)?\\s*(mb|kb|gb)\\b", RegexOption.IGNORE_CASE)
+            for (row in doc.select("tr, li, div, p")) {
+             if (row in handledRows) continue; val links = row.select("a[href]"); if (links.isEmpty() || links.size > 6 || row.select("tr").size > 1) continue
+             var dlHref = ""; var rowAlreadyHandled = false; val rowHasSize = sizeInRowRe.containsMatchIn(row.text())
+             for (la in links) {
+              val h = la.absUrl("href").substringBefore('#').trim(); if (normUrl(h) in seenAudio) { rowAlreadyHandled = true; break }
+              if (dlHref.isEmpty() && h.startsWith("http") && sameHost(h, baseUrl)) {
+               val img = la.selectFirst("img"); val hint = ((img?.attr("src") ?: "") + " " + (img?.attr("alt") ?: "") + " " + (img?.attr("title") ?: "") + " " + la.attr("title")).lowercase(Locale.US)
+               val hl = h.lowercase(Locale.US); val isPlay = hint.contains("play") && !hint.contains("dl") && !hint.contains("down")
+               val isDl = hl.contains("download") || hl.contains("dl=") || hl.contains("file=") || hl.contains("/dl/") || hint.contains("dl") || hint.contains("down") || hint.contains("save")
+               if (isDl || (rowHasSize && !isPlay && la.text().trim().isEmpty() && img != null && !hint.contains("plus") && !hint.contains("add"))) dlHref = h
+              }
+             }
+             if (!rowAlreadyHandled && dlHref.isNotEmpty()) { val bestTitle = extractRowTitle(row); if (bestTitle.isNotEmpty()) addAudio(dlHref, bestTitle, row, row) }
+            }
+            val scriptMp3Re = Regex("['\"]([^'\"\\s<>]+\\.(?:mp3|m4a|flac|wav|aac|ogg|opus)(?:\\?[^'\"\\s<>]*)?)['\"]", RegexOption.IGNORE_CASE)
+            for (sc in doc.select("script")) { val st = sc.data(); if (st.isEmpty() || st.length > 300000) continue; for (m in scriptMp3Re.findAll(st)) try { addAudio(URL(URL(baseUrl), m.groupValues[1]).toString(), "", null, null) } catch (e: Exception) { } }
+            val folders = mutableListOf<FoundLink>(); val seenFolders = HashSet<String>(); val hasAudios = audios.isNotEmpty()
+            for (a in doc.select("a[href]")) {
+             if (a.closest("header, nav, footer") != null) continue; val h = a.absUrl("href").substringBefore('#').trim()
+             if (!h.startsWith("http") || !sameHost(h, baseUrl)) continue; val ext = urlExt(h); if (ext in AUDIO_EXTS || ext in SKIP_EXTS || isParentUrl(h, baseUrl)) continue
+             val nu = normUrl(h); if (nu in ignoreUrls || nu in seenAudio || nu in seenFolders) continue; if (hasAudios && !isLikelyChildFolder(a, h, baseUrl)) continue
+             val label = sanitizeName(a.text().trim().ifEmpty { a.attr("title").trim() }.ifEmpty { a.selectFirst("img")?.attr("alt")?.trim() ?: "" })
+             if (label.isEmpty() || (label.length == 1 && !label[0].isLetterOrDigit()) || label.lowercase(Locale.US) in SKIP_WORDS) continue
+             val pathLow = (Uri.parse(h).path ?: "").lowercase(Locale.US); if (pathLow.endsWith("/login") || pathLow.endsWith("/register") || pathLow.endsWith("/search") || pathLow.endsWith("/chat") || pathLow.endsWith("/forum")) continue
+             seenFolders.add(nu); folders.add(FoundLink(h, label))
+            }
+            return ScanResult(audios, folders)
+           }
+
+           private fun showWebBrowser(rootName: String, rootUrl: String, res: ScanResult, ignore: Set<String>, ua: String?, profile: String) { WebBrowserDlg(rootName, rootUrl, res, ignore, ua, profile).show() }
+           inner class WebBrowserDlg(private val rootName: String, rootUrl: String, res: ScanResult, private val ignore: Set<String>, private val ua: String?, private val profile: String) {
+            private val root = WNode(rootName, rootUrl, true, null); private var curN: WNode = root
+            private val rows = mutableListOf<WNode?>(); private var alert: AlertDialog? = null
+            private val pathTv = TextView(this@MainActivity); private val lv = ListView(this@MainActivity)
+            init { fill(root, res) }
+            private val adapter = object : BaseAdapter() {
+             override fun getCount() = rows.size; override fun getItem(p: Int): Any? = rows[p]; override fun getItemId(p: Int) = p.toLong()
+             override fun getView(p: Int, cv: View?, parent: ViewGroup?): View {
+              val item = rows[p]
+              val row = (cv as? LinearLayout) ?: LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(2), dp(12), dp(2)); addView(CheckBox(this@MainActivity).apply { isFocusable = false }); addView(TextView(this@MainActivity).apply { textSize = 14f; setPadding(dp(4), dp(10), dp(4), dp(10)); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }) }
+              val cb = row.getChildAt(0) as CheckBox; val tv = row.getChildAt(1) as TextView; tv.setTextColor(col.text)
+              if (item == null) { cb.visibility = View.GONE; tv.text = "..  (Back)"; row.setOnClickListener { goUp() } }
+              else {
+               cb.visibility = View.VISIBLE; cb.setOnCheckedChangeListener(null); cb.isChecked = item.checked
+               cb.setOnCheckedChangeListener { _, chk -> toggle(item, chk) }
+               tv.text = (if (item.isDir) "\uD83D\uDCC1  " else "\uD83C\uDFB5  ") + item.name + (if (item.isDir && partial(item)) "  (some selected)" else "")
+               row.setOnClickListener { if (item.isDir) openNode(item) else toggle(item, !item.checked) }
+              }
+              return row
+             }
+            }
+            private fun fill(n: WNode, r: ScanResult) {
+             val ks = ArrayList<WNode>()
+             for (f in r.folders) { val k = WNode(f.name, f.url, true, n); k.checked = n.checked; ks.add(k) }
+             for (a in r.audios) { val k = WNode(a.name, a.url, false, n); k.checked = n.checked; ks.add(k) }
+             n.kids = ks; n.opened = true
+            }
+            private fun setSub(n: WNode, v: Boolean) { n.checked = v; for (k in n.kids) setSub(k, v) }
+            private fun upd(n: WNode?) { var p = n; while (p != null) { if (p.opened && p.kids.isNotEmpty()) p.checked = p.kids.all { it.checked }; p = p.parent } }
+            private fun partial(n: WNode): Boolean = n.opened && !n.checked && n.kids.any { it.checked || partial(it) }
+            private fun anySel(n: WNode): Boolean = n.checked || n.kids.any { anySel(it) }
+            private fun toggle(n: WNode, v: Boolean) { setSub(n, v); upd(n.parent); refresh() }
+            private fun goUp() { curN = curN.parent ?: curN; refresh() }
+            private fun pathOf(n: WNode): String { val parts = ArrayList<String>(); var p: WNode? = n; while (p != null) { parts.add(0, p.name); p = p.parent }; return parts.joinToString(" / ") }
+            private fun refresh() {
+             rows.clear(); if (curN.parent != null) rows.add(null); rows.addAll(curN.kids)
+             pathTv.text = pathOf(curN); adapter.notifyDataSetChanged()
+             val al = alert; if (al != null) { al.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled = anySel(root); al.getButton(AlertDialog.BUTTON_NEUTRAL)?.text = if (curN.kids.isNotEmpty() && curN.kids.all { it.checked }) "Clear all" else "Select all" }
+            }
+            private fun openNode(n: WNode) {
+             if (n.opened) { curN = n; refresh(); return }
+             val cancelled = AtomicBoolean(false)
+             val wait = dlg().setTitle(n.name).setMessage("Opening folder...").setCancelable(true).setOnCancelListener { cancelled.set(true) }.show()
+             val parentUrl = n.parent?.url ?: n.url
+             Thread {
+              try {
+               val (fu, doc) = fetchHtml(n.url, ua, profile, parentUrl, cancelled)
+               if (cancelled.get()) return@Thread
+               val ig = HashSet<String>(ignore); var p: WNode? = n; while (p != null) { ig.add(normUrl(p.url)); p = p.parent }; ig.add(normUrl(fu))
+               val r = analyzePage(doc, fu, ig)
+               runOnUiThread { if (cancelled.get()) return@runOnUiThread; if (wait.isShowing) wait.dismiss(); fill(n, r); curN = n; refresh(); if (r.audios.isEmpty() && r.folders.isEmpty()) toast("This folder is empty") }
+              } catch (e: Exception) { runOnUiThread { if (wait.isShowing) wait.dismiss(); if (!cancelled.get()) toast("Could not open folder: " + (e.message ?: "")) } }
+             }.start()
+            }
+            private fun collect(n: WNode, path: String, auds: MutableList<Triple<List<FoundLink>, String, String>>, dirs: MutableList<Triple<FoundLink, String, String>>, opened: MutableSet<String>) {
+             opened.add(normUrl(n.url))
+             val a = n.kids.filter { !it.isDir && it.checked }.map { FoundLink(it.url, it.name) }
+             if (a.isNotEmpty()) auds.add(Triple(a, path, n.url))
+             for (k in n.kids) if (k.isDir) { val kp = sanitizeFolder(path + "/" + sanitizeName(k.name)); if (k.opened) collect(k, kp, auds, dirs, opened) else if (k.checked) dirs.add(Triple(FoundLink(k.url, k.name), kp, n.url)) }
+            }
+            private fun startDownload() {
+             val auds = ArrayList<Triple<List<FoundLink>, String, String>>(); val dirs = ArrayList<Triple<FoundLink, String, String>>(); val opened = HashSet<String>()
+             collect(root, sanitizeFolder(rootName), auds, dirs, opened)
+             if (auds.isEmpty() && dirs.isEmpty()) { toast("Tick at least one item"); return }
+             alert?.dismiss()
+             val ig = HashSet<String>(ignore); ig.addAll(opened)
+             startTreeBatch(rootName, root.url, auds, dirs, ig, ua, profile)
+            }
+            fun show() {
+             pathTv.textSize = 12f; pathTv.setTextColor(col.sec); pathTv.setPadding(dp(16), dp(8), dp(16), dp(2))
+             val hint = TextView(this@MainActivity).apply { text = "Tap a folder to open it. Tick a folder to download everything inside."; textSize = 11f; setTextColor(col.sec); setPadding(dp(16), 0, dp(16), dp(6)) }
+             lv.adapter = adapter
+             val wrap = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; addView(pathTv); addView(hint); addView(lv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(340))) }
+             val a = dlg().setTitle(rootName).setView(wrap).setPositiveButton("Download", null).setNeutralButton("Select all", null).setNegativeButton("Cancel", null).show()
+             alert = a
+             a.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { startDownload() }
+             a.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { val v = !(curN.kids.isNotEmpty() && curN.kids.all { it.checked }); for (k in curN.kids) setSub(k, v); upd(curN); refresh() }
+             refresh()
+            }
+           }
+           private fun startTreeBatch(rootName: String, rootUrl: String, auds: List<Triple<List<FoundLink>, String, String>>, dirs: List<Triple<FoundLink, String, String>>, templateLinks: Set<String>, ua: String?, profile: String) {
+            val cleanRoot = sanitizeFolder(rootName)
+            toast(if (dirs.isNotEmpty()) "Scanning " + dirs.size + " folder(s) & starting downloads..." else "Starting downloads...")
+            dlTab = 0; flyToDownload(); if (auds.isNotEmpty()) enqueueAudioGroups(auds, ua, profile, true)
+            if (dirs.isEmpty()) return
+            activeBatchCancel?.set(true); val batchCancelled = AtomicBoolean(false); activeBatchCancel = batchCancelled; scanCount.incrementAndGet(); tickService()
+            Thread {
+             try {
+              var queuedSongs = 0; var scannedCount = 0; val visited = HashSet<String>(templateLinks); visited.add(normUrl(rootUrl))
+              val seenSongKeys = HashSet<String>(); val rootSlash = cleanRoot.count { it == '/' }; val queue = ArrayDeque<Triple<FoundLink, String, String>>()
+              for (dd in dirs) queue.addLast(dd)
+              while (!batchCancelled.get() && queue.isNotEmpty() && scannedCount < 2000 && queuedSongs < 10000) {
+               val (folderLink, folderPath, refUrl) = queue.removeFirst(); val nf = normUrl(folderLink.url); if (!visited.add(nf)) continue; scannedCount++
+               try {
+                val (subFinal, subDoc) = fetchHtml(folderLink.url, ua, profile, refUrl, batchCancelled); if (batchCancelled.get()) break; visited.add(normUrl(subFinal))
+                val subRes = analyzePage(subDoc, subFinal, visited)
+                if (subRes.audios.isNotEmpty()) { val uniqueAudios = subRes.audios.filter { seenSongKeys.add(folderPath + "|" + normUrl(it.url)) }; if (uniqueAudios.isNotEmpty()) { queuedSongs += uniqueAudios.size; runOnUiThread { if (!batchCancelled.get()) enqueueAudioList(uniqueAudios, folderPath, subFinal, ua, profile, false) } } }
+                val isLetterTab = folderLink.name.length == 1 || folderLink.name.equals("Other", ignoreCase = true); val hasAzBar = subRes.folders.count { it.name.length == 1 && it.name[0] in 'A'..'Z' } >= 10
+                if (subRes.folders.isNotEmpty() && folderPath.count { it == '/' } - rootSlash < 8) {
+                 for (sub2 in subRes.folders) { if ((isLetterTab || hasAzBar) && (sub2.name.length == 1 || sub2.name.equals("Other", ignoreCase = true))) continue; if (normUrl(sub2.url) !in visited) queue.addLast(Triple(sub2, sanitizeFolder(folderPath + "/" + sub2.name), subFinal)) }
+                }
+               } catch (e: Exception) { }
+              }
+              if (!batchCancelled.get()) runOnUiThread { toast("Queued " + queuedSongs + " songs in " + cleanRoot) }
+             } finally { scanCount.decrementAndGet() }
+            }.start()
+           }
+           private fun startFolderBatch(rootFolder: String, rootUrl: String, rootAudios: List<FoundLink>, selectedFolders: List<FoundLink>, preloadedPrefix: String, preloadedSubs: List<FoundLink>, skippedUrls: Set<String>, templateLinks: Set<String>, ua: String?, profile: String) {
+            val cleanRoot = sanitizeFolder(rootFolder); val totalPicked = selectedFolders.size + (if (preloadedSubs.isNotEmpty()) 1 else 0)
+            toast(if (totalPicked > 0) "Scanning $totalPicked folder(s) & starting downloads..." else "Starting ${rootAudios.size} song download(s)...")
+            dlTab = 0; flyToDownload(); if (rootAudios.isNotEmpty()) enqueueAudioList(rootAudios, cleanRoot, rootUrl, ua, profile, false)
+            if (selectedFolders.isEmpty() && preloadedSubs.isEmpty()) return; activeBatchCancel?.set(true); val batchCancelled = AtomicBoolean(false); activeBatchCancel = batchCancelled; scanCount.incrementAndGet(); tickService()
+            Thread {
+             try { var queuedSongs = rootAudios.size; var scannedCount = 0; val visited = HashSet<String>(templateLinks); visited.addAll(skippedUrls); visited.add(normUrl(rootUrl))
+             val seenSongKeys = HashSet<String>(); val rootSlash = cleanRoot.count { it == '/' }; val queue = ArrayDeque<Triple<FoundLink, String, String>>()
+             for (sf in preloadedSubs) queue.addLast(Triple(sf, sanitizeFolder("$cleanRoot/$preloadedPrefix/${sf.name}"), rootUrl))
+             for (sf in selectedFolders) queue.addLast(Triple(sf, sanitizeFolder("$cleanRoot/${sf.name}"), rootUrl))
+             while (!batchCancelled.get() && queue.isNotEmpty() && scannedCount < 2000 && queuedSongs < 10000) {
+              val (folderLink, folderPath, refUrl) = queue.removeFirst(); val nf = normUrl(folderLink.url); if (!visited.add(nf)) continue; scannedCount++
+              try {
+               val (subFinal, subDoc) = fetchHtml(folderLink.url, ua, profile, refUrl, batchCancelled); if (batchCancelled.get()) break; visited.add(normUrl(subFinal))
+               val subRes = analyzePage(subDoc, subFinal, visited)
+               if (subRes.audios.isNotEmpty()) { val uniqueAudios = subRes.audios.filter { seenSongKeys.add("$folderPath|${normUrl(it.url)}") }; if (uniqueAudios.isNotEmpty()) { queuedSongs += uniqueAudios.size; runOnUiThread { if (!batchCancelled.get()) enqueueAudioList(uniqueAudios, folderPath, subFinal, ua, profile, false) } } }
+               val isLetterTab = folderLink.name.length == 1 || folderLink.name.equals("Other", ignoreCase = true); val hasAzBar = subRes.folders.count { it.name.length == 1 && it.name[0] in 'A'..'Z' } >= 10
+               if (subRes.folders.isNotEmpty() && folderPath.count { it == '/' } - rootSlash < 6) {
+                for (sub2 in subRes.folders) { if ((isLetterTab || hasAzBar) && (sub2.name.length == 1 || sub2.name.equals("Other", ignoreCase = true))) continue; if (normUrl(sub2.url) !in visited) queue.addLast(Triple(sub2, sanitizeFolder("$folderPath/${sub2.name}"), subFinal)) }
+               }
+              } catch (e: Exception) { }
+             }
+             if (!batchCancelled.get()) runOnUiThread { toast("Queued $queuedSongs songs in $cleanRoot") } } finally { scanCount.decrementAndGet() }
+            }.start()
+           }
+
+           private fun enqueueAudioGroups(groups: List<Triple<List<FoundLink>, String, String>>, ua: String?, profile: String, animate: Boolean) {
+            val toRun = mutableListOf<DlItem>()
+            for ((audios, folderPath, pageUrl) in groups) {
+             if (audios.isEmpty()) continue; val cleanFolder = sanitizeFolder(folderPath); val usedNames = HashSet<String>()
+             for (a in audios) {
+              val ext = urlExt(a.url).let { if (it in AUDIO_EXTS) ".$it" else ".mp3" }; var cleanTitle = sanitizeName(a.name).ifEmpty { "Track" }
+              if (!usedNames.add(cleanTitle.lowercase(Locale.US))) { val fromUrl = guessNameFromUrl(a.url); if (!isJunkTitle(fromUrl) && usedNames.add(fromUrl.lowercase(Locale.US))) cleanTitle = fromUrl else { var n = 2; while (!usedNames.add("$cleanTitle ($n)".lowercase(Locale.US))) n++; cleanTitle = "$cleanTitle ($n)" } }
+              val d = DlItem(cleanTitle, 0, 0, null, null, ""); d.kind = 1; d.link = a.url; d.page = pageUrl; d.profile = profile; d.ua = ua; d.name = cleanTitle + ext; d.folder = cleanFolder; d.customName = true; d.expectAudio = true; toRun.add(d)
+             }
+            }
+            if (toRun.isEmpty()) return
+            val startAll: (List<DlItem>) -> Unit = { ok -> if (ok.isNotEmpty()) { items.addAll(0, ok); dlTab = 0; if (animate) { flyToDownload(); toast("Added " + ok.size + " songs to Downloads") }; scheduleSaveItems(); if (dlPage.visibility == View.VISIBLE) refreshDl(); tickService(); for (d in ok) { d.stop = 0; d.state = 0; d.gen++; val g = d.gen; directExec.execute { runDirect(d, g) } } } }
+            if (animate) askDupThen(toRun, startAll) else startAll(toRun)
+           }
+           private fun enqueueAudioList(audios: List<FoundLink>, folderPath: String, pageUrl: String, ua: String?, profile: String, animate: Boolean) {
+            if (audios.isEmpty()) return; enqueueAudioGroups(listOf(Triple(audios, folderPath, pageUrl)), ua, profile, animate)
+           }
+           
+                      // ---------- Built-in File Manager + GitHub Web & API upload ----------
+
+           private fun hasStorageAccess(): Boolean = if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager() else checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+           private fun launchSystemFolderPicker() { try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), if (folderPickMode == 0) REQ_WEB_TREE else REQ_GH_TREE) } catch (e: Exception) { toast("Could not open folder picker") } }
+
+           private fun startFolderPick(mode: Int) {
+            folderPickMode = mode
+            if (hasStorageAccess()) { showInAppFolderPicker(Environment.getExternalStorageDirectory()); return }
+            dlg().setTitle("File Manager access").setMessage("Allow file access once so the built-in File Manager can show all folders, hidden folders (.github) & hidden files (.gitignore).")
+             .setPositiveButton("Allow access") { _, _ ->
+              if (Build.VERSION.SDK_INT >= 30) { try { startActivityForResult(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")), REQ_ALL_FILES) } catch (e: Exception) { startActivityForResult(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION), REQ_ALL_FILES) } }
+              else requestPermissions(arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE), REQ_PERM)
+             }.setNeutralButton("System picker") { _, _ -> launchSystemFolderPicker() }.setNegativeButton("Cancel", null).show()
+           }
+
+           override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+            if (requestCode == REQ_PERM) { if (hasStorageAccess()) showInAppFolderPicker(Environment.getExternalStorageDirectory()) else toast("Permission denied - try System picker") }
+            else super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+           }
+
+           private fun showInAppFolderPicker(startDir: File) {
+            var curDir = startDir; val rootDir = Environment.getExternalStorageDirectory()
+            val pathTv = TextView(this).apply { textSize = 12f; setTextColor(col.sec); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
+            val selAllBtn = TextView(this).apply { text = "Select all"; textSize = 13f; setTextColor(0xFF2D7FF9.toInt()); setPadding(dp(10), dp(4), dp(4), dp(4)) }
+            val hdr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), dp(6), dp(14), dp(4)); addView(pathTv); addView(selAllBtn) }
+            val quickBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(12), dp(2), dp(12), dp(4)) }
+            val lv = ListView(this); val rows = mutableListOf<PickItem>()
+            val cbKeep = if (folderPickMode == 0) CheckBox(this).apply { setTextColor(col.text); setPadding(dp(10), dp(4), dp(10), dp(4)) } else null
+            var alertRef: AlertDialog? = null
+            fun updateBtns() { val cnt = rows.count { !it.isBack && it.checked }; alertRef?.getButton(AlertDialog.BUTTON_POSITIVE)?.text = if (cnt > 0) "Upload ($cnt)" else "Upload folder"; val avail = rows.filter { !it.isBack }; selAllBtn.text = if (avail.isNotEmpty() && avail.all { it.checked }) "Clear" else "Select all" }
+            lateinit var loadDir: (File) -> Unit
+            fun chip(label: String, dir: File) { quickBar.addView(TextView(this).apply { text = label; textSize = 12f; setTextColor(col.text); background = shape(col.card, 12); setPadding(dp(10), dp(5), dp(10), dp(5)); layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }; setOnClickListener { if (dir.exists()) loadDir(dir) } }) }
+            chip("Storage", rootDir); chip("Download", File(rootDir, "Download")); chip("Documents", File(rootDir, "Documents"))
+            val adapter = object : BaseAdapter() {
+             override fun getCount() = rows.size; override fun getItem(p: Int) = rows[p]; override fun getItemId(p: Int) = p.toLong()
+             override fun getView(p: Int, cv: View?, parent: ViewGroup?): View {
+              val item = rows[p]
+              val row = (cv as? LinearLayout) ?: LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(2), dp(12), dp(2)); addView(CheckBox(this@MainActivity).apply { isFocusable = false }); addView(TextView(this@MainActivity).apply { textSize = 14f; setPadding(dp(4), dp(9), dp(4), dp(9)); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }) }
+              val cb = row.getChildAt(0) as CheckBox; val tv = row.getChildAt(1) as TextView; tv.setTextColor(col.text)
+              if (item.isBack) { cb.visibility = View.GONE; tv.text = "..  (Back)"; row.setOnClickListener { item.file?.let { d -> loadDir(d) } } }
+              else {
+               cb.visibility = View.VISIBLE; cb.setOnCheckedChangeListener(null); cb.isChecked = item.checked
+               cb.setOnCheckedChangeListener { _, chk -> item.checked = chk; updateBtns() }
+               tv.text = if (item.isDir) "\uD83D\uDCC1  ${item.name}/" else "\uD83D\uDCC4  ${item.name}  (${fmtSize(item.size)})"
+               row.setOnClickListener { if (item.isDir && item.file != null) loadDir(item.file) else { item.checked = !item.checked; cb.isChecked = item.checked; updateBtns() } }
+              }
+              return row
+             }
+            }
+            lv.adapter = adapter
+            loadDir = { d ->
+             curDir = d; pathTv.text = d.absolutePath.removePrefix(rootDir.absolutePath).ifEmpty { "/" }
+             cbKeep?.text = "Put inside '${d.name}/'"; cbKeep?.isChecked = false; rows.clear()
+             if (d.absolutePath != rootDir.absolutePath && d.parentFile != null) rows.add(PickItem("..", true, 0L, d.parentFile, null, isBack = true))
+             for (f in (d.listFiles() ?: emptyArray()).filter { it.name != ".git" }.sortedWith(compareBy<File> { !it.isDirectory }.thenBy { it.name.lowercase(Locale.US) })) rows.add(PickItem(f.name, f.isDirectory, if (f.isFile) f.length() else 0L, f, null))
+             adapter.notifyDataSetChanged(); updateBtns()
+            }
+            selAllBtn.setOnClickListener { val avail = rows.filter { !it.isBack }; val next = !avail.all { it.checked }; for (r in avail) r.checked = next; adapter.notifyDataSetChanged(); updateBtns() }
+            val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(quickBar); addView(hdr); addView(lv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(310))); if (cbKeep != null) addView(cbKeep) }
+            loadDir(startDir)
+            alertRef = dlg().setTitle("File Manager — Mark & Upload").setView(wrap)
+             .setPositiveButton("Upload") { _, _ ->
+              val marked = rows.filter { !it.isBack && it.checked }; val webDrop = folderPickMode == 0
+              val picked = if (marked.isNotEmpty()) marked else rows.filter { !it.isBack }
+              scanItemsAndUpload(picked, curDir.name, if (webDrop) (cbKeep?.isChecked == true) else ghKeepRoot, webDrop)
+             }.setNeutralButton("System picker") { _, _ -> launchSystemFolderPicker() }.setNegativeButton("Cancel", null).show()
+            updateBtns()
+           }
+
+           private fun handleSystemTree(treeUri: Uri, webDrop: Boolean) {
+            val rootId = DocumentsContract.getTreeDocumentId(treeUri); var rootName = "Folder"
+            try { contentResolver.query(DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId), arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst() && !c.getString(0).isNullOrBlank()) rootName = c.getString(0) } } catch (e: Exception) { }
+            val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId)
+            scanItemsAndUpload(listOf(PickItem(rootName, true, 0L, null, docUri)), rootName, false, webDrop)
+           }
+
+           private fun scanItemsAndUpload(picked: List<PickItem>, rootName: String, keepRoot: Boolean, webDrop: Boolean) {
+            if (picked.isEmpty()) { toast("Mark at least one item"); return }
+            val cancelled = AtomicBoolean(false); val wait = dlg().setTitle("Scanning selected items...").setMessage("Reading files & subfolders...").setCancelable(true).setOnCancelListener { cancelled.set(true) }.show()
+            Thread {
+             try {
+              val entries = mutableListOf<UploadEntry>(); val folderSet = HashSet<String>()
+              fun walkF(d: File, prefix: String) {
+               if (cancelled.get()) return
+               for (ch in (d.listFiles() ?: emptyArray()).sortedBy { it.name.lowercase(Locale.US) }) { if (cancelled.get()) break; if (ch.name == ".git") continue; val rel = if (prefix.isEmpty()) ch.name else "$prefix/${ch.name}"; if (ch.isDirectory) { folderSet.add(rel); walkF(ch, rel) } else if (ch.isFile) entries.add(UploadEntry(rel, ch.length(), ch, null)) }
+              }
+              fun walkU(treeUri: Uri, docId: String, prefix: String) {
+               if (cancelled.get()) return
+               contentResolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId), arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE), null, null, null)?.use { c ->
+                while (c.moveToNext() && !cancelled.get()) { val id = c.getString(0) ?: continue; val name = c.getString(1) ?: continue; val mime = c.getString(2) ?: ""; val sz = if (!c.isNull(3)) c.getLong(3) else 0L; if (name == ".git") continue; val rel = if (prefix.isEmpty()) name else "$prefix/$name"; if (mime == DocumentsContract.Document.MIME_TYPE_DIR) { folderSet.add(rel); walkU(treeUri, id, rel) } else entries.add(UploadEntry(rel, sz, null, DocumentsContract.buildDocumentUriUsingTree(treeUri, id))) }
+               }
+              }
+              for (item in picked) { if (cancelled.get()) break; if (!item.isDir) entries.add(UploadEntry(item.name, item.size, item.file, item.uri)) else { folderSet.add(item.name); if (item.file != null) walkF(item.file, item.name) else if (item.uri != null) walkU(item.uri, DocumentsContract.getDocumentId(item.uri), if (keepRoot && picked.size == 1) "" else item.name) } }
+              if (cancelled.get()) return@Thread
+              val basePrefix = if (webDrop) (if (keepRoot) sanitizeName(rootName) else "") else listOfNotNull(ghSubpath.takeIf { it.isNotEmpty() }, if (keepRoot) sanitizeName(rootName).takeIf { it.isNotEmpty() } else null).joinToString("/")
+              val mapped = entries.map { e -> UploadEntry(if (basePrefix.isEmpty()) e.relPath else "$basePrefix/${e.relPath}", e.size, e.file, e.uri) }
+              runOnUiThread {
+               if (cancelled.get() || !wait.isShowing) return@runOnUiThread; wait.dismiss()
+               if (mapped.isEmpty()) { toast("No files found in marked items"); return@runOnUiThread }
+               if (webDrop) {
+                if (mapped.size > 100) dlg().setTitle("${mapped.size} files selected").setMessage("GitHub web page allows max 100 files at once.\n\nUse Menu -> Upload folder to GitHub (API) for all ${mapped.size} files, or attach first 100 here.").setPositiveButton("Attach first 100") { _, _ -> dropFolderIntoGithubWeb(mapped.take(100)) }.setNeutralButton("Use API upload") { _, _ -> openGithubUploadDialog() }.setNegativeButton("Cancel", null).show()
+                else dropFolderIntoGithubWeb(mapped)
+               } else {
+                val brLabel = ghBranch.ifEmpty { "default" }; val dest = if (basePrefix.isEmpty()) "root" else basePrefix
+                dlg().setTitle("Upload to GitHub?").setMessage("Files: ${mapped.size} (folders: ${folderSet.size})\nRepo: $ghRepo ($brLabel)\nPath: /$dest").setPositiveButton("Upload") { _, _ -> runGithubUpload(mapped, ghRepo, ghBranch, ghMsg, ghToken) }.setNegativeButton("Cancel", null).show()
+               }
+              }
+             } catch (e: Exception) { runOnUiThread { if (wait.isShowing) wait.dismiss(); if (!cancelled.get()) toast("Error reading items: ${e.message}") } }
+            }.start()
+           }
+
+           private fun readEntryBytes(e: UploadEntry): ByteArray? = if (e.file != null) e.file.readBytes() else e.uri?.let { contentResolver.openInputStream(it)?.use { ins -> ins.readBytes() } }
+
+           private fun dropFolderIntoGithubWeb(entries: List<UploadEntry>) {
+            val w = tabs.getOrNull(cur)?.web ?: return; val cancelled = AtomicBoolean(false)
+            val progDlg = dlg().setTitle("Adding files to GitHub").setMessage("Preparing ${entries.size} files...").setCancelable(false).setNegativeButton("Cancel") { _, _ -> cancelled.set(true) }.show()
+            fun evalSync(js: String): String { val l = CountDownLatch(1); var r = ""; runOnUiThread { w.evaluateJavascript(js) { x -> r = x ?: ""; l.countDown() } }; l.await(15, TimeUnit.SECONDS); return r }
+            Thread {
+             try {
+              evalSync("""(function(){window.__abhGhFiles=[];window.__abhGhAdd=function(rp,mm,b64){var bin=atob(b64),u8=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);var f=new File([u8],rp.split('/').pop(),{type:mm||'application/octet-stream'});try{Object.defineProperty(f,'webkitRelativePath',{value:rp});}catch(e){}window.__abhGhFiles.push({path:rp,file:f});};window.__abhGhDrop=function(){var list=window.__abhGhFiles||[];window.__abhGhFiles=[];if(!list.length)return 'EMPTY';var fa=document.querySelector('file-attachment')||document.querySelector('.js-upload-manifest-file-container');if(!fa)return 'NO_DROPZONE';try{fa.setAttribute('directory','');}catch(e){}var acc=false,onAcc=function(){acc=true;};fa.addEventListener('file-attachment-accepted',onAcc,{once:true});function mkD(n,fp){return{isFile:false,isDirectory:true,name:n,fullPath:fp,_c:[],_m:{},createReader:function(){var a=this._c.slice(),d=false;return{readEntries:function(cb){if(d)cb([]);else{d=true;cb(a);}}};}};}var root=mkD('',''),rDt=new DataTransfer();for(var i=0;i<list.length;i++){var it=list[i];rDt.items.add(it.file);var ps=it.path.split('/'),c=root,ac='';for(var p=0;p<ps.length-1;p++){ac+='/'+ps[p];if(!c._m[ps[p]]){var s=mkD(ps[p],ac);c._m[ps[p]]=s;c._c.push(s);}c=c._m[ps[p]];}(function(f,fp,fn){c._c.push({isFile:true,isDirectory:false,name:fn,fullPath:'/'+fp,file:function(cb){cb(f);}});})(it.file,it.path,ps[ps.length-1]);}var dtI=[];for(var k=0;k<root._c.length;k++){(function(en){dtI.push({kind:'file',type:en.isFile?'application/octet-stream':'',getAsFile:function(){return null;},webkitGetAsEntry:function(){return en;}});})(root._c[k]);}var wrapDt=rDt;try{wrapDt=Object.create(DataTransfer.prototype);Object.defineProperties(wrapDt,{dropEffect:{value:'copy',writable:true},effectAllowed:{value:'all',writable:true},types:{value:['Files']},files:{value:rDt.files},items:{value:dtI},getData:{value:function(){return '';}},setData:{value:function(){}},clearData:{value:function(){}}});}catch(e){}['dragenter','dragover','drop'].forEach(function(tp){var ev=new DragEvent(tp,{bubbles:true,cancelable:true});try{Object.defineProperty(ev,'dataTransfer',{value:wrapDt,configurable:true});}catch(e){}fa.dispatchEvent(ev);});setTimeout(function(){fa.removeEventListener('file-attachment-accepted',onAcc);if(!acc&&!document.querySelector('.js-upload-manifest-file,.js-upload-progress')){var inp=fa.querySelector('input[type="file"]')||document.querySelector('#upload-manifest-files-input,input[type="file"]');if(inp){try{var rDt2=new DataTransfer();for(var i=0;i<list.length;i++)rDt2.items.add(list[i].file);inp.files=rDt2.files;inp.dispatchEvent(new Event('change',{bubbles:true}));}catch(e){}}}},400);return 'OK:'+list.length;};return 'INIT';})();""")
+              var skippedBig = 0; var added = 0
+              for (i in entries.indices) {
+               if (cancelled.get()) break; val e = entries[i]; if (e.size > 20L * 1024L * 1024L) { skippedBig++; continue }
+               runOnUiThread { if (progDlg.isShowing) progDlg.setMessage("Attaching ${i + 1}/${entries.size}:\n${e.relPath}") }
+               val bytes = readEntryBytes(e) ?: continue; if (bytes.size > 20 * 1024 * 1024) { skippedBig++; continue }
+               val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(e.relPath.substringAfterLast('.', "").lowercase(Locale.US)) ?: "application/octet-stream"
+               evalSync("window.__abhGhAdd(${JSONObject.quote(e.relPath)},${JSONObject.quote(mime)},${JSONObject.quote(Base64.encodeToString(bytes, Base64.NO_WRAP))});"); added++
+              }
+              if (cancelled.get()) { evalSync("window.__abhGhFiles=[];"); runOnUiThread { if (progDlg.isShowing) progDlg.dismiss(); toast("Cancelled") }; return@Thread }
+              val dropRes = evalSync("window.__abhGhDrop();")
+              runOnUiThread { if (progDlg.isShowing) progDlg.dismiss(); if (dropRes.contains("OK:")) toast("Added $added file(s)! Wait for list & tap Commit changes" + if (skippedBig > 0) " ($skippedBig >20MB skipped)" else "") else toast("Could not attach directly ($dropRes) - try Menu -> Upload folder to GitHub") }
+             } catch (e: Exception) { runOnUiThread { if (progDlg.isShowing) progDlg.dismiss(); toast("Error: ${e.message}") } }
+            }.start()
+           }
+
+           private fun parseGithubUrl(rawUrl: String): Triple<String, String, String> {
+            if (rawUrl.isEmpty()) return Triple("", "", ""); val uri = Uri.parse(rawUrl); val host = (uri.host ?: "").lowercase(Locale.US)
+            if (host != "github.com" && host != "www.github.com") return Triple("", "", ""); val segs = uri.pathSegments ?: return Triple("", "", "")
+            if (segs.size < 2 || segs[0].lowercase(Locale.US) in setOf("settings", "marketplace", "explore", "notifications", "pulls", "issues", "new", "login", "signup", "orgs", "topics", "search", "trending")) return Triple("", "", "")
+            var branch = ""; var sub = ""; if (segs.size >= 4 && (segs[2] == "tree" || segs[2] == "blob" || segs[2] == "upload")) { branch = segs[3]; if (segs[2] == "tree" && segs.size > 4) sub = segs.drop(4).joinToString("/") }; return Triple("${segs[0]}/${segs[1]}", branch, sub)
+           }
+
+           private fun openGithubUploadDialog() {
+            val curUrl = if (tabs.getOrNull(cur)?.home == false) (tabs[cur].web.url ?: "") else ""; val (urlRepo, urlBranch, urlSub) = parseGithubUrl(curUrl)
+            val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(8)) }
+            fun lbl(t: String) { box.addView(TextView(this).apply { text = t; textSize = 13f; setTextColor(col.sec); setPadding(0, dp(8), 0, dp(2)) }) }
+            fun inp(hint: String, def: String, pass: Boolean = false) = EditText(this).apply { this.hint = hint; setText(def); isSingleLine = true; setTextColor(col.text); setHintTextColor(col.sec); if (pass) inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD; box.addView(this) }
+            lbl("Repository (owner/repo)"); val etRepo = inp("e.g. username/my-repo", urlRepo.ifEmpty { prefs.getString("ghRepo", "") ?: "" })
+            lbl("Branch (blank = repo default)"); val etBranch = inp("e.g. main", urlBranch)
+            lbl("Target subfolder in repo (optional)"); val etSub = inp("blank = repo root", urlSub)
+            lbl("Commit message"); val etMsg = inp("Upload folder", "Upload folder")
+            lbl("GitHub Token (saved on device)"); val etToken = inp("ghp_... or github_pat_...", prefs.getString("ghToken", "") ?: "", true)
+            val tokenHelp = TextView(this).apply { text = "Tap here to create a GitHub Token (Contents: Read & write)"; textSize = 12f; setTextColor(0xFF2D7FF9.toInt()); setPadding(0, dp(4), 0, dp(6)); box.addView(this) }
+            val cbKeepRoot = CheckBox(this).apply { text = "Keep parent folder name (e.g. MyFolder/...)"; isChecked = false; setTextColor(col.text); box.addView(this) }
+            val d = dlg().setTitle("Upload folder to GitHub (API)").setView(ScrollView(this).apply { addView(box) })
+             .setPositiveButton("Open File Manager") { _, _ ->
+              var repo = etRepo.text.toString().trim().trim('/'); if (repo.startsWith("http")) repo = parseGithubUrl(repo).first
+              val tok = etToken.text.toString().trim(); if (!repo.contains("/") || repo.split("/").size != 2) { toast("Enter repo as owner/repo"); return@setPositiveButton }; if (tok.isEmpty()) { toast("Enter your GitHub Token"); return@setPositiveButton }
+              ghRepo = repo; ghBranch = etBranch.text.toString().trim(); ghSubpath = sanitizeFolder(etSub.text.toString().trim()); ghMsg = etMsg.text.toString().trim().ifEmpty { "Upload folder" }; ghToken = tok; ghKeepRoot = cbKeepRoot.isChecked
+              prefs.edit().putString("ghRepo", repo).putString("ghToken", tok).apply(); startFolderPick(1)
+             }.setNegativeButton("Cancel", null).show()
+            tokenHelp.setOnClickListener { d.dismiss(); newTab(); showTab(tabs.size - 1); open("https://github.com/settings/personal-access-tokens/new") }
+           }
+
+           private fun ghApi(method: String, endpoint: String, token: String, body: String? = null): Pair<Int, String> {
+            val c = URL("https://api.github.com$endpoint").openConnection() as HttpURLConnection; c.requestMethod = method; c.connectTimeout = 20000; c.readTimeout = 45000
+            c.setRequestProperty("Authorization", "Bearer $token"); c.setRequestProperty("Accept", "application/vnd.github+json"); c.setRequestProperty("X-GitHub-Api-Version", "2022-11-28"); c.setRequestProperty("User-Agent", "abh-browser")
+            if (body != null) { c.doOutput = true; c.setRequestProperty("Content-Type", "application/json; charset=utf-8"); c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) } }
+            val code = c.responseCode; val resp = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""; c.disconnect(); return code to resp
+           }
+
+           private fun ghErrMsg(body: String): String = try { JSONObject(body).optString("message") } catch (e: Exception) { "" }
+
+           private fun runGithubUpload(files: List<UploadEntry>, repo: String, branchInput: String, commitMsg: String, token: String) {
+            val cancelled = AtomicBoolean(false); val progDlg = dlg().setTitle("Uploading to GitHub").setMessage("Preparing...").setCancelable(false).setNegativeButton("Cancel") { _, _ -> cancelled.set(true) }.show()
+            fun status(s: String) { runOnUiThread { if (progDlg.isShowing) progDlg.setMessage(s) } }
+            Thread {
+             try {
+              val (rc, repoJsonStr) = ghApi("GET", "/repos/$repo", token); if (rc !in 200..299) throw Exception("Repo error ($rc): ${ghErrMsg(repoJsonStr).ifEmpty { "Check repo & token" }}")
+              val repoObj = JSONObject(repoJsonStr); val branch = branchInput.ifEmpty { repoObj.optString("default_branch", "main").ifEmpty { "main" } }; val encodedBranch = Uri.encode(branch)
+              var startIdx = 0; var initializedCount = 0; var skippedBig = 0; var (refCode, refStr) = ghApi("GET", "/repos/$repo/git/ref/heads/$encodedBranch", token)
+              if (refCode == 404 || refCode == 409) {
+               if (refCode != 409 && repoObj.optInt("size", 0) != 0 && branchInput.isNotEmpty()) throw Exception("Branch '$branch' not found")
+               var initDone = false
+               while (startIdx < files.size && !cancelled.get()) {
+                val e = files[startIdx]; startIdx++; if (e.size > 25L * 1024L * 1024L) { skippedBig++; continue }
+                val bytes = readEntryBytes(e) ?: continue; if (bytes.size > 25 * 1024 * 1024) { skippedBig++; continue }; status("Initializing repo (1/${files.size}):\n${e.relPath}")
+                val (pc, ps) = ghApi("PUT", "/repos/$repo/contents/${e.relPath.split("/").joinToString("/") { Uri.encode(it) }}", token, JSONObject().put("message", commitMsg).put("content", Base64.encodeToString(bytes, Base64.NO_WRAP)).put("branch", branch).toString())
+                if (pc !in 200..299) throw Exception("Upload failed ($pc): ${ghErrMsg(ps).ifEmpty { ps }}"); initDone = true; initializedCount = 1; break
+               }
+               if (cancelled.get()) throw Exception("Cancelled"); if (!initDone) throw Exception("No readable files under 25 MB to upload")
+               if (startIdx >= files.size) { runOnUiThread { if (progDlg.isShowing) progDlg.dismiss(); toast("Uploaded 1 file to $repo ($branch)"); if (tabs.getOrNull(cur)?.home == false && (tabs[cur].web.url ?: "").contains(repo, ignoreCase = true)) tabs[cur].web.reload() }; return@Thread }
+               val r2 = ghApi("GET", "/repos/$repo/git/ref/heads/$encodedBranch", token); refCode = r2.first; refStr = r2.second
+              }
+              if (refCode !in 200..299) throw Exception("Branch error ($refCode): ${ghErrMsg(refStr).ifEmpty { "Could not read branch $branch" }}")
+              val headSha = JSONObject(refStr).getJSONObject("object").getString("sha"); val (cc, commitStr) = ghApi("GET", "/repos/$repo/git/commits/$headSha", token); if (cc !in 200..299) throw Exception("Could not read latest commit ($cc)")
+              var curTreeSha = JSONObject(commitStr).getJSONObject("tree").getString("sha"); val treeEntries = mutableListOf<JSONObject>()
+              for (i in startIdx until files.size) {
+               if (cancelled.get()) throw Exception("Cancelled"); val e = files[i]; if (e.size > 25L * 1024L * 1024L) { skippedBig++; continue }
+               status("Uploading ${i + 1}/${files.size}:\n${e.relPath}"); val bytes = readEntryBytes(e) ?: throw Exception("Cannot read ${e.relPath}"); if (bytes.size > 25 * 1024 * 1024) { skippedBig++; continue }
+               val (bc, blobStr) = ghApi("POST", "/repos/$repo/git/blobs", token, JSONObject().put("content", Base64.encodeToString(bytes, Base64.NO_WRAP)).put("encoding", "base64").toString())
+               if (bc !in 200..299) throw Exception("Failed on ${e.relPath} ($bc): ${ghErrMsg(blobStr).ifEmpty { blobStr }}")
+               treeEntries.add(JSONObject().put("path", e.relPath).put("mode", "100644").put("type", "blob").put("sha", JSONObject(blobStr).getString("sha")))
+              }
+              if (cancelled.get()) throw Exception("Cancelled"); if (treeEntries.isEmpty()) throw Exception("No files uploaded (files > 25 MB are skipped)")
+              status("Creating commit for ${treeEntries.size} file(s)...")
+              var idx = 0
+              while (idx < treeEntries.size) { if (cancelled.get()) throw Exception("Cancelled"); val end = minOf(idx + 300, treeEntries.size); val arr = JSONArray(); for (j in idx until end) arr.put(treeEntries[j]); val (tc, treeStr) = ghApi("POST", "/repos/$repo/git/trees", token, JSONObject().put("base_tree", curTreeSha).put("tree", arr).toString()); if (tc !in 200..299) throw Exception("Tree error ($tc): ${ghErrMsg(treeStr).ifEmpty { treeStr }}"); curTreeSha = JSONObject(treeStr).getString("sha"); idx = end }
+              val (ncCode, ncStr) = ghApi("POST", "/repos/$repo/git/commits", token, JSONObject().put("message", commitMsg).put("tree", curTreeSha).put("parents", JSONArray().put(headSha)).toString())
+              if (ncCode !in 200..299) throw Exception("Commit error ($ncCode): ${ghErrMsg(ncStr).ifEmpty { ncStr }}")
+              val (uc, uStr) = ghApi("PATCH", "/repos/$repo/git/refs/heads/$encodedBranch", token, JSONObject().put("sha", JSONObject(ncStr).getString("sha")).put("force", false).toString())
+              if (uc !in 200..299) throw Exception("Branch update error ($uc): ${ghErrMsg(uStr).ifEmpty { uStr }}")
+              val uploadedCount = treeEntries.size + initializedCount
+              runOnUiThread { if (progDlg.isShowing) progDlg.dismiss(); toast("Uploaded $uploadedCount file(s) to $repo ($branch)" + if (skippedBig > 0) " ($skippedBig >25MB skipped)" else ""); if (tabs.getOrNull(cur)?.home == false && (tabs[cur].web.url ?: "").contains(repo, ignoreCase = true)) tabs[cur].web.reload() }
+             } catch (e: Exception) { runOnUiThread { if (progDlg.isShowing) progDlg.dismiss(); if (!cancelled.get()) dlg().setTitle("Upload failed").setMessage((e.message ?: "Unknown error").take(500)).setPositiveButton("OK", null).show() else toast("Upload cancelled") } }
+            }.start()
+           }
+
+            private var askLogin = false; private var dmethod = 0; @Volatile private var imgAlts: List<String> = emptyList(); @Volatile private var lastTx = 0f; @Volatile private var lastTy = 0f; @Volatile private var skipMenuOnce = false; private val scanCount = java.util.concurrent.atomic.AtomicInteger(0); private var svcOn = false; private var lastNotifText = ""
+           private val ticker = object : Runnable { override fun run() { try { tickService() } catch (e: Exception) { }; mainHandler.postDelayed(this, 1500) } }
+           private fun applyMaxDl() { val n = prefs.getInt("maxdl", 3).coerceIn(1, 10); try { if (n > exec.maximumPoolSize) { exec.maximumPoolSize = n; exec.corePoolSize = n } else { exec.corePoolSize = n; exec.maximumPoolSize = n } } catch (e: Exception) { } }
+           private fun askNotifPerm() { if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) try { requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 82) } catch (e: Exception) { } }
+           private fun tickService() {
+            val act = items.filter { it.state == 0 || it.state == 1 }; val busy = act.isNotEmpty() || scanCount.get() > 0
+            if (busy) {
+             val run = act.filter { it.state == 1 }; val first = run.firstOrNull()
+             val text = if (act.isEmpty()) "Scanning folders..." else "${run.size} downloading, ${act.size - run.size} waiting" + (if (first != null) " - ${first.title.take(30)} ${first.progress}%" else "")
+             if (!svcOn) { svcOn = try { startForegroundService(Intent(this, DlService::class.java).putExtra("t", text)); true } catch (e: Exception) { false } }
+             else if (text != lastNotifText) try { (getSystemService(NOTIFICATION_SERVICE) as android.app.NotificationManager).notify(7001, buildDlNotification(this, text)) } catch (e: Exception) { }
+             lastNotifText = text
+            } else if (svcOn) { try { stopService(Intent(this, DlService::class.java)) } catch (e: Exception) { }; svcOn = false; lastNotifText = "" }
+           }
+           override fun onResume() { super.onResume(); updateSettingsUi() }
+           override fun onStop() { super.onStop(); if (tabs.getOrNull(cur) != null) captureThumb(tabs[cur]); saveTabs(); saveItemsAsync() }
+
+           private fun saveTabs() {
+            try {
+             val dir = File(filesDir, "tabs"); dir.mkdirs(); dir.listFiles()?.forEach { it.delete() }; val arr = JSONArray()
+             for (i in 0 until tabs.size) {
+              val t = tabs[i]; val url = t.web.url ?: ""; arr.put(JSONObject().put("home", t.home).put("url", url).put("profile", t.profile))
+              if (url.isNotEmpty()) try { val b = Bundle(); t.web.saveState(b); val p = Parcel.obtain(); p.writeBundle(b); File(dir, "t" + i + ".bin").writeBytes(p.marshall()); p.recycle() } catch (e: Exception) { }
+              val bmp = t.thumb; if (bmp != null) try { FileOutputStream(File(dir, "thumb$i.jpg")).use { bmp.compress(Bitmap.CompressFormat.JPEG, 75, it) } } catch (e: Exception) { }
+             }
+             for (t in tabs) try { cookiesFor(t.profile).flush() } catch (e: Exception) { }
+             prefs.edit().putString("tabs", arr.toString()).putInt("cur", cur).apply()
+            } catch (e: Exception) { }
+           }
+
+           private fun restoreTabs() {
+            try {
+             val arr = JSONArray(prefs.getString("tabs", "[]"))
+             for (i in 0 until arr.length()) {
+              val o = arr.getJSONObject(i); newTab(o.optString("profile", "")); val t = tabs[tabs.size - 1]; t.home = o.optBoolean("home", true)
+              val tf = File(filesDir, "tabs/thumb$i.jpg"); if (tf.exists()) try { t.thumb = BitmapFactory.decodeFile(tf.absolutePath) } catch (e: Exception) { }
+              val url = o.optString("url")
+              if (url.isNotEmpty()) { var restored = false; val f = File(filesDir, "tabs/t" + i + ".bin"); if (f.exists()) try { val bytes = f.readBytes(); val p = Parcel.obtain(); p.unmarshall(bytes, 0, bytes.size); p.setDataPosition(0); val b = p.readBundle(MainActivity::class.java.classLoader); p.recycle(); if (b != null && t.web.restoreState(b) != null) restored = true } catch (e: Exception) { }; if (!restored) t.web.loadUrl(url) }
+             }
+            } catch (e: Exception) { }
+            if (tabs.isEmpty()) newTab(); showTab(prefs.getInt("cur", 0).coerceIn(0, tabs.size - 1))
+           }
+
+           private val multiProfile: Boolean by lazy { try { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) } catch (e: Exception) { false } }
+           private fun cookiesFor(profile: String): CookieManager { if (profile.isNotEmpty() && multiProfile) try { return ProfileStore.getInstance().getOrCreateProfile(profile).cookieManager } catch (e: Exception) { }; return CookieManager.getInstance() }
+           private fun cleanupProfiles() { if (!multiProfile) return; try { val store = ProfileStore.getInstance(); val used = tabs.map { it.profile }.toSet() + savedProfileNames(); for (n in store.allProfileNames) if (n != "Default" && n !in used) try { store.deleteProfile(n) } catch (e: Exception) { } } catch (e: Exception) { } }
+           private fun deleteProfileLater(name: String) { if (name.isEmpty() || !multiProfile || name in savedProfileNames()) return; mainHandler.postDelayed({ try { ProfileStore.getInstance().deleteProfile(name) } catch (e: Exception) { } }, 2000) }
+           private fun showPage(p: View) { setBarsHidden(false); p.visibility = View.VISIBLE; if (p === setPage) updateSettingsUi(); if (p === dlPage) refreshDl(); updateFab() }
+           private fun hidePages() { dlPage.visibility = View.GONE; setPage.visibility = View.GONE; tabsPage.visibility = View.GONE; updateFab() }
+           private fun updateFab() { fab.visibility = if (prefs.getBoolean("fabOn", true) && !tabs[cur].home && dlPage.visibility != View.VISIBLE && setPage.visibility != View.VISIBLE && tabsPage.visibility != View.VISIBLE) View.VISIBLE else View.GONE }
+           override fun onBackPressed() { if (customView != null) { hideCustom(); return }; if (dlPage.visibility == View.VISIBLE || setPage.visibility == View.VISIBLE || tabsPage.visibility == View.VISIBLE) { hidePages(); return }; val t = tabs[cur]; if (!t.home && t.web.canGoBack()) t.web.goBack() else if (!t.home) { t.home = true; refresh() } else super.onBackPressed() }
+
+           override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+            if (requestCode == REQ_FILE) { fileCb?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data)); fileCb = null }
+            else if (requestCode == REQ_TREE) { val u = data?.data; if (resultCode == RESULT_OK && u != null) { try { contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } catch (e: Exception) { }; prefs.edit().putString("folder", u.toString()).apply(); updateSettingsUi(); toast("Download folder changed") } }
+            else if (requestCode == REQ_ALL_FILES) { if (hasStorageAccess()) showInAppFolderPicker(Environment.getExternalStorageDirectory()) else toast("Allow file access or use System picker") }
+            else if (requestCode == REQ_WEB_TREE) { val u = data?.data; if (resultCode == RESULT_OK && u != null) handleSystemTree(u, true) }
+            else if (requestCode == REQ_GH_TREE) { val u = data?.data; if (resultCode == RESULT_OK && u != null) handleSystemTree(u, false) }
+            else super.onActivityResult(requestCode, resultCode, data)
+           }
+
+           @SuppressLint("ClickableViewAccessibility")
+           private fun setupFab() {
+            var dx = 0f; var dy = 0f; var sx = 0f; var sy = 0f; var drag = false; var moved = false
+            val longPress = Runnable { drag = true; fab.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); fab.animate().scaleX(1.2f).scaleY(1.2f).setDuration(100).start() }
+            fab.setOnTouchListener { v, e ->
+             when (e.actionMasked) {
+              MotionEvent.ACTION_DOWN -> { sx = e.rawX; sy = e.rawY; dx = v.x - e.rawX; dy = v.y - e.rawY; drag = false; moved = false; mainHandler.postDelayed(longPress, 400) }
+              MotionEvent.ACTION_MOVE -> { if (!drag && (abs(e.rawX - sx) > 20 || abs(e.rawY - sy) > 20)) { mainHandler.removeCallbacks(longPress); moved = true }; if (drag) { val p = v.parent as View; v.x = (e.rawX + dx).coerceIn(0f, (p.width - v.width).toFloat()); v.y = (e.rawY + dy).coerceIn(0f, (p.height - v.height).toFloat()) } }
+              MotionEvent.ACTION_UP -> { mainHandler.removeCallbacks(longPress); v.animate().scaleX(1f).scaleY(1f).setDuration(100).start(); if (!drag && !moved) askDownload(); drag = false }
+              MotionEvent.ACTION_CANCEL -> { mainHandler.removeCallbacks(longPress); v.animate().scaleX(1f).scaleY(1f).setDuration(100).start(); drag = false }
+             }
+             true
+            }
+           }
+
+           private fun addBookmark() { val t = tabs[cur]; val u = if (t.home) null else t.web.url; if (u == null) { toast("Open a page first"); return }; val set = prefs.getStringSet("bmk", emptySet())!!.toMutableSet(); set.add(u); prefs.edit().putStringSet("bmk", set).apply(); toast("Bookmarked") }
+
+           private fun showMenu(anchor: View) {
+            val pm = PopupMenu(ContextThemeWrapper(this, if (dark) android.R.style.Theme_Material else android.R.style.Theme_Material_Light), anchor)
+            pm.menu.add(0, 1, 0, if (desktop) "Desktop mode: ON" else "Desktop mode: OFF"); pm.menu.add(0, 6, 1, if (orient == 1) "Landscape mode: ON" else "Landscape mode: OFF")
+            pm.menu.add(0, 2, 2, "Downloads"); pm.menu.add(0, 7, 3, "Upload folder to GitHub"); pm.menu.add(0, 3, 4, "Bookmarks"); pm.menu.add(0, 4, 5, "Share link"); pm.menu.add(0, 5, 6, "Settings"); pm.menu.add(0, 8, 7, if (prefs.getBoolean("fabOn", true)) "Download button: ON" else "Download button: OFF"); pm.menu.add(0, 9, 8, "Save login for this site"); pm.menu.add(0, 10, 9, "Saved logins"); pm.menu.add(0, 11, 10, if (askLogin) "Ask login for ALL sites: ON" else "Ask login for ALL sites: OFF")
+            pm.setOnMenuItemClickListener {
+             when (it.itemId) {
+              1 -> toggleDesktop()
+              9 -> saveLoginDialog()
+              10 -> manageLogins()
+              11 -> { askLogin = !askLogin; prefs.edit().putBoolean("askLogin2", askLogin).apply(); toast(if (askLogin) "Will ask which login for every site" else "Will ask only for sites where you saved a login") }
+              6 -> { orient = if (orient == 1) 0 else 1; prefs.edit().putInt("orient", orient).apply(); applyOrientation(); toast(if (orient == 1) "Landscape mode ON" else "Screen orientation: Auto") }
+              2 -> showPage(dlPage)
+              7 -> openGithubUploadDialog()
+              3 -> { val list = prefs.getStringSet("bmk", emptySet())!!.toTypedArray(); dlg().setTitle("Bookmarks").setItems(list) { _, i -> open(list[i]) }.setNeutralButton("Clear all") { _, _ -> prefs.edit().remove("bmk").apply() }.show() }
+              4 -> { val t = tabs[cur]; val u = if (t.home) null else t.web.url; if (u != null) { val i = Intent(Intent.ACTION_SEND); i.type = "text/plain"; i.putExtra(Intent.EXTRA_TEXT, u); startActivity(Intent.createChooser(i, "Share")) } }
+              5 -> showPage(setPage)
+              8 -> { val on = !prefs.getBoolean("fabOn", true); prefs.edit().putBoolean("fabOn", on).apply(); updateFab(); toast(if (on) "Download button shown" else "Download button hidden") }
+             }
+             true
+            }
+            pm.show()
+           }
+
+           private fun retryAllFailed() { val toRun = items.filter { it.state == 3 || it.state == 4 }.reversed(); if (toRun.isEmpty()) return; for (d in toRun) { d.stop = 0; d.state = 0; d.gen++; val g = d.gen; if (d.kind == 0) { val ck = cookieText(d.link, d.profile); exec.execute { runDownload(d, ck, g) } } else directExec.execute { runDirect(d, g) } }; refreshDl(); tickService(); toast("Starting ${toRun.size} downloads") }
+           private fun clearDownloadsTab() { if (dlTab == 0) { val active = items.filter { it.state != 2 }; if (active.isEmpty()) return; dlg().setTitle("Clear downloading list?").setMessage("Remove all ${active.size} active/failed items?").setPositiveButton("Clear") { _, _ -> activeBatchCancel?.set(true); for (d in active) { d.stop = 2; d.gen++; if (d.kind == 0) try { YoutubeDL.getInstance().destroyProcessById(d.id) } catch (e: Exception) { }; File(filesDir, "parts/" + d.id).deleteRecursively() }; items.removeAll { it.state != 2 }; saveItemsAsync(); refreshDl(); toast("Cleared") }.setNegativeButton("Cancel", null).show() } else { val done = items.filter { it.state == 2 }; if (done.isEmpty()) return; dlg().setTitle("Clear history?").setMessage("Remove ${done.size} items from this list? (Files on your phone will stay)").setPositiveButton("Clear") { _, _ -> items.removeAll { it.state == 2 }; saveItemsAsync(); refreshDl(); toast("Cleared") }.setNegativeButton("Cancel", null).show() } }
+           private fun fmtSize(b: Long) = when { b >= 1073741824L -> String.format(Locale.US, "%.2f GB", b / 1073741824.0); b >= 1048576L -> String.format(Locale.US, "%.1f MB", b / 1048576.0); b >= 1024L -> String.format(Locale.US, "%.0f KB", b / 1024.0); else -> "$b B" }
+           private val ytRe = Regex("(?:[?&]v=|youtu\\.be/|/shorts/|/embed/|/live/)([A-Za-z0-9_-]{11})")
+           private fun isYt(link: String): Boolean { val h = Uri.parse(link).host ?: return false; return h.endsWith("youtube.com") || h == "youtu.be" }
+           private fun ytId(link: String) = if (!isYt(link)) "" else (ytRe.find(link)?.groupValues?.get(1) ?: "")
+           private fun vidOf(link: String) = ytId(link).ifEmpty { link }
+           private fun normalUrl(link: String): String { val id = ytId(link); return if (id.isEmpty()) link else "https://www.youtube.com/watch?v=" + id }
+           private fun fileExists(d: DlItem) = (d.uri ?: "").let { if (it.isEmpty()) false else try { contentResolver.openAssetFileDescriptor(Uri.parse(it), "r")?.use { true } ?: false } catch (e: Exception) { false } }
+           private fun qStatus(vid: String, key: String): Int { for (d in items) if (d.kind == 0 && d.vid == vid && d.qkey == key) { if (d.state == 2) { if (fileExists(d)) return 2 } else if (d.state != 3) return 1 }; return 0 }
+           private fun askDownload() { val t = tabs[cur]; val page = if (t.home) null else t.web.url; if (page == null) { toast("Open a video page first"); return }; if (!ready) { toast("Downloader is starting, try again in a moment"); return }; if (isYt(page) && ytListId(page).isNotEmpty()) { if (ytId(page).isEmpty()) longPressPlaylist(page) else askVideoOrPlaylist(page); return }; if (isYt(page) && ytId(page).isEmpty()) { toast("Open a video first, then tap download"); return }; longPressVideo(page, t.web.title ?: "Video") }
+           private fun standardQualities(): List<Q> { val list = mutableListOf<Q>(); list.add(Q("Original quality (best)", "bv*+ba/b", false, 0L, "best", "")); for (h in listOf(2160, 1440, 1080, 720, 480, 360, 240, 144)) list.add(Q("${h}p (or the closest lower)", "bv*[height<=$h]+ba/b[height<=$h]", false, 0L, "h$h", "auto")); list.add(Q("Audio only (MP3)", "", true, 0L, "mp3", "audio")); return list }
+           private fun showQualities(link: String, page: String, title: String, qs: List<Q>) { val vid = vidOf(link); val labels = qs.map { when (qStatus(vid, it.key)) { 2 -> "\u2714\u2714 ${it.label}  (downloaded)"; 1 -> "${it.label}  (downloading...)"; else -> it.label } }.toTypedArray(); dlg().setTitle("Choose quality").setItems(labels) { _, i -> val q = qs[i]; when (qStatus(vid, q.key)) { 2 -> confirmAgain(title) { enqueue(link, page, title, q) }; 1 -> toast("This quality is already downloading"); else -> enqueue(link, page, title, q) } }.show() }
+           private fun isMediaUrl(u: String): Boolean { if (!u.startsWith("http")) return false; val e = urlExt(u); return e == "mp4" || e == "m3u8" || e == "webm" || e == "mpd" || e == "mov" || e == "mkv" }
+           private fun sniffHeight(u: String): Int { val m = Regex("(\\d{3,4})p").find(u) ?: Regex("[_-](\\d{3,4})[._/]").find(u); return m?.groupValues?.get(1)?.toIntOrNull() ?: 0 }
+           private fun sniffFile(u: String) = u.substringBefore('?').substringAfterLast('/')
+           private fun sniffLabel(f: FoundLink): String {
+            val e = urlExt(f.url).ifEmpty { "video" }; val h = sniffHeight(f.url); val host = Uri.parse(f.url).host ?: ""
+            val main = if (e == "m3u8" || e == "mpd") (if (h > 0) "Stream " + h + "p (" + e + ")" else "Stream - all qualities, best (" + e + ")") else e.uppercase(Locale.US) + (if (h > 0) " " + h + "p" else "")
+            return main + "\n" + host + " / " + sniffFile(f.url).take(32)
+           }
+           private fun showSniffed(c: List<FoundLink>, page: String, title: String, ua: String?, profile: String) {
+            val isPrev = { f: FoundLink -> val l = f.url.lowercase(Locale.US); l.contains("preview") || l.contains("thumb") || l.contains("sprite") || l.contains("trailer") }
+            val seenKeys = HashSet<String>(); val good = c.filter { !isPrev(it) && seenKeys.add(it.url.substringBefore('?')) }
+            val use = if (good.isNotEmpty()) good else c
+            val isStream = { f: FoundLink -> val e = urlExt(f.url); e == "m3u8" || e == "mpd" }
+            val master = use.firstOrNull { isStream(it) && sniffHeight(it.url) == 0 }
+            val byH = java.util.TreeMap<Int, FoundLink>(java.util.Collections.reverseOrder())
+            for (f in use) { val h = sniffHeight(f.url); if (h <= 0) continue; val cur = byH[h]; if (cur == null || (isStream(cur) && !isStream(f))) byH[h] = f }
+            if (byH.isEmpty() && master == null) { showSniffedRaw(c, page, title, ua, profile); return }
+            toast("Checking video sizes...")
+            Thread {
+             val sizes = HashMap<String, Long>(); var n = 0
+             for (f in byH.values) if (!isStream(f) && n < 4) { n++; try { val conn = openFollow(f.url, ua, 0L, profile, page); sizes[f.url] = conn.contentLengthLong; conn.disconnect() } catch (e: Exception) { } }
+             runOnUiThread {
+              val entries = ArrayList<QSrc>(); val best: FoundLink? = master ?: byH.values.firstOrNull() ?: use.firstOrNull()
+              fun sz(f: FoundLink): String { val v = sizes[f.url] ?: 0L; return if (v > 0) " - ~" + fmtSize(v) else "" }
+              if (best != null) entries.add(QSrc("Original quality (best)" + sz(best), best, false, 0))
+              for ((h, f) in byH) entries.add(QSrc(h.toString() + "p" + sz(f), f, false, h))
+              if (best != null) entries.add(QSrc("Audio only (MP3)", best, true, 0))
+              val labels = entries.map { it.label }.toTypedArray()
+              dlg().setTitle("Choose quality").setItems(labels) { _, i ->
+               val q = entries[i]; val e = urlExt(q.src.url)
+               val nm = if (q.h > 0) title + " [" + q.h + "p]" else title
+               if (q.audio) enqueue(q.src.url, page, title, Q("Audio only (MP3)", "", true, 0L, "mp3", "audio"))
+               else if (e == "m3u8" || e == "mpd") enqueue(q.src.url, page, title, Q(q.label, "bv*+ba/b", false, 0L, if (q.h > 0) "h" + q.h else "best", if (q.h > 0) q.h.toString() + "p" else ""))
+               else startDirectNamed(q.src.url, nm, page, profile, "", false, ua)
+              }.setNegativeButton("Cancel", null).show()
+             }
+            }.start()
+           }
+           private fun showSniffedRaw(c: List<FoundLink>, page: String, title: String, ua: String?, profile: String) {
+            val isPrev = { f: FoundLink -> val l = f.url.lowercase(Locale.US); l.contains("preview") || l.contains("thumb") || l.contains("sprite") || l.contains("trailer") }
+            val seenKeys = HashSet<String>(); val good = c.filter { !isPrev(it) && seenKeys.add(it.url.substringBefore('?')) }
+            val use = if (good.isNotEmpty()) good else c
+            val sorted = use.sortedWith(compareBy<FoundLink> { val e = urlExt(it.url); val h = sniffHeight(it.url); if ((e == "m3u8" || e == "mpd") && h == 0) 0 else if (e == "m3u8" || e == "mpd") 1 else if (e == "mp4" || e == "webm") 2 else 3 }.thenByDescending { sniffHeight(it.url) })
+            val items2 = sorted.take(12); val labels = items2.map { sniffLabel(it) }.toTypedArray()
+            dlg().setTitle("Videos found on this page").setItems(labels) { _, i ->
+             val f = items2[i]; val e = urlExt(f.url)
+             if (e == "m3u8" || e == "mpd") enqueue(f.url, page, title, Q("Original quality (best)", "bv*+ba/b", false, 0L, "best", ""))
+             else startDirectNamed(f.url, title, page, profile, "", false, ua)
+            }.setNegativeButton("Cancel", null).show()
+           }
+           @SuppressLint("SetJavaScriptEnabled")
+           private fun sniffViaWebView(url: String, profile: String, onDone: (List<FoundLink>) -> Unit) {
+            runOnUiThread {
+             try {
+              val wv = WebView(this); applyWeb(wv); wv.settings.mediaPlaybackRequiresUserGesture = true
+              if (profile.isNotEmpty() && multiProfile) try { WebViewCompat.setProfile(wv, profile) } catch (e: Exception) { }
+              val found = java.util.concurrent.ConcurrentLinkedDeque<String>(); val done = AtomicBoolean(false)
+              fun finish() {
+               if (!done.compareAndSet(false, true)) return
+               wv.evaluateJavascript(SNIFF_JS) { raw ->
+                val list = ArrayList<FoundLink>(); val seen = HashSet<String>()
+                try { val js = JSONTokener(raw).nextValue() as? String; if (!js.isNullOrEmpty()) { val arr = JSONArray(js); for (i in 0 until arr.length()) { val o = arr.getJSONObject(i); val u = o.optString("u"); if (seen.add(u)) list.add(FoundLink(u, o.optString("l"))) } } } catch (e: Exception) { }
+                for (u in found) if (seen.add(u)) list.add(FoundLink(u, ""))
+                try { wv.stopLoading(); wv.destroy() } catch (e: Exception) { }
+                onDone(list.filter { isMediaUrl(it.url) })
+               }
+              }
+              wv.webViewClient = object : WebViewClient() {
+               override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): android.webkit.WebResourceResponse? { val u = request?.url?.toString() ?: ""; if (isMediaUrl(u)) found.add(u); return null }
+               override fun onPageFinished(view: WebView?, u: String?) { mainHandler.postDelayed({ finish() }, 3500) }
+              }
+              mainHandler.postDelayed({ finish() }, 15000)
+              wv.loadUrl(url)
+             } catch (e: Exception) { onDone(emptyList()) }
+            }
+           }
+           private fun trySniffThen(url: String, title: String, notFound: () -> Unit) {
+            val t = tabs.getOrNull(cur); val w = t?.web
+            if (isYt(url)) { notFound(); return }
+             if (t == null || t.home || w == null || normUrl(w.url ?: "") != normUrl(url)) { toast("Looking for the video on that page..."); val pf2 = t?.profile ?: ""; sniffViaWebView(url, pf2) { l -> if (l.isEmpty()) notFound() else showSniffed(l, url, title, currentWebUa(), pf2) }; return }
+            w.evaluateJavascript(SNIFF_JS) { raw ->
+             val list = ArrayList<FoundLink>(); val seen = HashSet<String>()
+             try { val js = JSONTokener(raw).nextValue() as? String; if (!js.isNullOrEmpty()) { val arr = JSONArray(js); for (i in 0 until arr.length()) { val o = arr.getJSONObject(i); val u = o.optString("u"); if (seen.add(u)) list.add(FoundLink(u, o.optString("l"))) } } } catch (e: Exception) { }
+             mediaLog[System.identityHashCode(w)]?.forEach { if (seen.add(it)) list.add(FoundLink(it, "")) }
+             val cand = list.filter { isMediaUrl(it.url) }
+             if (cand.isEmpty()) notFound() else showSniffed(cand, url, title, w.settings.userAgentString ?: currentWebUa(), t.profile)
+            }
+           }
+           private fun longPressVideo(url: String, title: String = "Video", fallback: (() -> Unit)? = null) { if (!ready) { toast("Downloader is starting, try again in a moment"); return }; val link = normalUrl(url); val ck = cookieText(link, tabs.getOrNull(cur)?.profile ?: ""); val wait = dlg().setTitle("Please wait").setMessage("Checking this video's qualities...").setCancelable(true).setOnCancelListener { try { YoutubeDL.getInstance().destroyProcessById(qPid) } catch (e: Exception) { } }.show(); Thread { var err = ""; val res: List<Q> = try { fetchQualities(link, ck) } catch (e: Exception) { err = e.message ?: ""; emptyList() }; runOnUiThread { if (!wait.isShowing) return@runOnUiThread; wait.dismiss(); if (res.isNotEmpty()) showQualities(link, url, title, res) else trySniffThen(url, title) { dlg().setTitle("Could not read qualities").setMessage(if (err.isEmpty()) "The downloader could not read this video's quality list." else err.take(500)).setPositiveButton("Standard list") { _, _ -> showQualities(link, url, title, standardQualities()) }.setNegativeButton("Cancel", null).apply { if (fallback != null) setNeutralButton("Scan as folder") { _, _ -> fallback() } }.show() } } }.start() }
+
+           private fun ytListId(link: String): String { if (!isYt(link)) return ""; return try { Uri.parse(link).getQueryParameter("list") ?: "" } catch (e: Exception) { "" } }
+           private fun playlistUrl(listId: String) = "https://www.youtube.com/playlist?list=" + listId
+           private fun askVideoOrPlaylist(url: String) {
+            dlg().setTitle("Download").setItems(arrayOf("This video only", "Whole playlist")) { _, i -> if (i == 0) longPressVideo(url, tabs.getOrNull(cur)?.web?.title ?: "Video") else longPressPlaylist(url) }.setNegativeButton("Cancel", null).show()
+           }
+           private fun longPressPlaylist(url: String) {
+            if (!ready) { toast("Downloader is starting, try again in a moment"); return }
+            val listId = ytListId(url); if (listId.isEmpty()) { toast("No playlist found in this link"); return }
+            val link = playlistUrl(listId); val profile = tabs.getOrNull(cur)?.profile ?: ""; val ck = cookieText(link, profile)
+            val wait = dlg().setTitle("Please wait").setMessage("Reading playlist...").setCancelable(true).setOnCancelListener { try { YoutubeDL.getInstance().destroyProcessById(qPid) } catch (e: Exception) { } }.show()
+            Thread {
+             var err = ""; var pl: Pair<String, List<FoundLink>>? = null
+             try { pl = fetchPlaylist(link, ck) } catch (e: Exception) { err = e.message ?: "" }
+             runOnUiThread {
+              if (!wait.isShowing) return@runOnUiThread; wait.dismiss()
+              val res = pl
+              if (res == null || res.second.isEmpty()) dlg().setTitle("Could not read playlist").setMessage(if (err.isEmpty()) "No videos found. The playlist may be private." else err.take(500)).setPositiveButton("OK", null).show()
+              else showPlaylistQualities(res.first, res.second, link, profile)
+             }
+            }.start()
+           }
+           private fun cleanErr(m: String): String { val ls = m.lines().map { it.trim() }.filter { it.isNotEmpty() }; val errs = ls.filter { it.startsWith("ERROR") }; val pick = if (errs.isNotEmpty()) errs.last() else (ls.filter { !it.startsWith("WARNING") }.lastOrNull() ?: m); return pick.removePrefix("ERROR:").trim().take(300) }
+           private fun fetchPlaylist(link: String, cookies: String?): Pair<String, List<FoundLink>> {
+            val cf = File(cacheDir, "cookies_pl.txt"); val pid = "pl" + System.nanoTime(); qPid = pid; val finished = AtomicBoolean(false)
+            Thread { try { Thread.sleep(120000) } catch (e: Exception) { }; if (!finished.get()) try { YoutubeDL.getInstance().destroyProcessById(pid) } catch (e: Exception) { } }.start()
+            try {
+             val req = YoutubeDLRequest(link); req.addOption("--flat-playlist"); req.addOption("--dump-single-json"); req.addOption("--yes-playlist"); if (cookies != null) { cf.writeText(cookies); req.addOption("--cookies", cf.absolutePath) }
+             val jsonLine = YoutubeDL.getInstance().execute(req, pid).out.lines().lastOrNull { it.trimStart().startsWith("{") } ?: throw Exception("Could not read playlist")
+             fun str(o: JSONObject, k: String): String = if (o.isNull(k)) "" else o.optString(k, "")
+             val root = JSONObject(jsonLine); val title = sanitizeName(str(root, "title")).ifEmpty { "Playlist" }; val arr = root.optJSONArray("entries") ?: throw Exception("No videos found")
+             val list = mutableListOf<FoundLink>(); val seen = HashSet<String>()
+             for (i in 0 until arr.length()) {
+              val e = arr.optJSONObject(i) ?: continue; var id = str(e, "id"); if (id.length != 11) id = ytId(str(e, "url")); if (id.length != 11 || !seen.add(id)) continue
+              val t = str(e, "title"); if (t.startsWith("[Private") || t.startsWith("[Deleted")) continue
+              list.add(FoundLink("https://www.youtube.com/watch?v=" + id, sanitizeName(t).ifEmpty { id }))
+             }
+             return title to list
+            } finally { finished.set(true); cf.delete() }
+           }
+           private fun showPlaylistQualities(title: String, vids: List<FoundLink>, page: String, profile: String) {
+            val qs = standardQualities(); val labels = qs.map { it.label }.toTypedArray()
+            dlg().setTitle("$title (${vids.size} videos)").setItems(labels) { _, i -> enqueuePlaylist(title, vids, qs[i], page, profile) }.setNegativeButton("Cancel", null).show()
+           }
+           private fun enqueuePlaylist(title: String, vids: List<FoundLink>, q: Q, page: String, profile: String) {
+            val folder = sanitizeFolder(title); val toRun = mutableListOf<DlItem>(); var skipped = 0
+            for ((idx, v) in vids.withIndex()) {
+             val vid = vidOf(v.url); val qs0 = qStatus(vid, q.key); if (qs0 == 1) { skipped++; continue }
+             val d = DlItem(v.name, 0, 0, null, null, ""); d.kind = 0; d.link = v.url; d.page = page; d.audio = q.audio; d.fmt = q.fmt; d.vid = vid; d.qkey = q.key; d.qtag = q.tag; d.profile = profile; d.folder = folder; d.dup = (qs0 == 2)
+             toRun.add(d)
+            }
+            if (toRun.isEmpty()) { toast("All videos are already downloaded or downloading"); return }
+            askDupThen(toRun) { ok -> if (ok.isNotEmpty()) { items.addAll(0, ok); dlTab = 0; flyToDownload(); toast("Added " + ok.size + " videos to Downloads" + (if (skipped > 0) " (" + skipped + " skipped)" else "")); scheduleSaveItems(); for (d in ok) startRun(d) } }
+           }
+           private fun fetchQualities(link: String, cookies: String?): List<Q> {
+            val cf = File(cacheDir, "cookies_q.txt"); val pid = "q" + System.nanoTime(); qPid = pid; val finished = AtomicBoolean(false)
+            Thread { try { Thread.sleep(30000) } catch (e: Exception) { }; if (!finished.get()) try { YoutubeDL.getInstance().destroyProcessById(pid) } catch (e: Exception) { } }.start()
+            try {
+             val req = YoutubeDLRequest(link); req.addOption("--dump-single-json"); req.addOption("--no-playlist"); if (cookies != null) { cf.writeText(cookies); req.addOption("--cookies", cf.absolutePath) }
+             val jsonLine = YoutubeDL.getInstance().execute(req, pid).out.lines().lastOrNull { it.trimStart().startsWith("{") } ?: return emptyList()
+             val arr = JSONObject(jsonLine).optJSONArray("formats") ?: return emptyList(); val heights = java.util.TreeMap<Int, Long>(); val fpsBy = java.util.HashMap<Int, Int>(); var audioBest = 0L
+             for (i in 0 until arr.length()) { val f = arr.getJSONObject(i); val vc = f.optString("vcodec", "none"); val ac = f.optString("acodec", "none"); val h = f.optInt("height", 0); val size = maxOf(f.optLong("filesize", 0L), f.optLong("filesize_approx", 0L)); if (vc != "none" && vc != "null" && h > 0) { heights[h] = maxOf(heights[h] ?: 0L, size); val fp = f.optDouble("fps", 0.0).toInt(); if (fp > (fpsBy[h] ?: 0)) fpsBy[h] = fp } else if (vc == "none" && ac != "none" && ac != "null") audioBest = maxOf(audioBest, size) }
+             if (heights.isEmpty()) return emptyList(); val list = mutableListOf<Q>(); val top = heights.lastKey(); val ab = audioBest
+             fun sz(v: Long) = if (v > 0) " - ~" + fmtSize(v + ab) else ""
+             fun lab(h: Int): String { val fp = fpsBy[h] ?: 0; return "${h}p" + (if (fp > 30) "$fp" else "") }
+             list.add(Q("Original quality (best) - ${lab(top)}${sz(heights[top] ?: 0L)}", "bv*+ba/b", false, (heights[top] ?: 0L) + ab, "best", ""))
+             for (h in heights.descendingKeySet()) if (h != top) { val v = heights[h] ?: 0L; list.add(Q("${lab(h)}${sz(v)}", "bv*[height<=$h]+ba/b[height<=$h]", false, v + ab, "h$h", "${h}p")) }
+             list.add(Q("Audio only (MP3)" + (if (ab > 0) " - ~${fmtSize(ab)}" else ""), "", true, ab, "mp3", "audio")); return list
+            } finally { finished.set(true); cf.delete() }
+           }
+
+           private fun enqueue(link: String, page: String, title: String, q: Q) { val d = DlItem(title, 0, 0, null, null, ""); d.kind = 0; d.link = link; d.page = page; d.audio = q.audio; d.fmt = q.fmt; d.total = q.bytes; d.vid = vidOf(link); d.qkey = q.key; d.qtag = q.tag; d.profile = tabs.getOrNull(cur)?.profile ?: ""; items.add(0, d); dlTab = 0; flyToDownload(); toast("Added to Downloads"); startRun(d) }
+           private fun startRun(d: DlItem) { d.stop = 0; d.state = 0; d.gen++; val g = d.gen; if (dlPage.visibility == View.VISIBLE) refreshDl(); tickService(); if (d.kind == 0) { val ck = cookieText(d.link, d.profile); exec.execute { runDownload(d, ck, g) } } else directExec.execute { runDirect(d, g) } }
+           private fun pauseItem(d: DlItem) { d.stop = 1; if (d.kind == 0) try { YoutubeDL.getInstance().destroyProcessById(d.id) } catch (e: Exception) { }; d.state = 4; scheduleSaveItems(); refreshDl() }
+           private fun askDelete(d: DlItem) { dlg().setTitle("Delete?").setMessage(if (d.state == 2) "This will delete the file from your phone." else "This will cancel the download and remove it.").setPositiveButton("Delete") { _, _ -> deleteItem(d) }.setNegativeButton("Cancel", null).show() }
+           private fun deleteItem(d: DlItem) { d.stop = 2; d.gen++; if (d.kind == 0) try { YoutubeDL.getInstance().destroyProcessById(d.id) } catch (e: Exception) { }; val us = d.uri; if (!us.isNullOrEmpty()) try { val u = Uri.parse(us); if (DocumentsContract.isDocumentUri(this, u)) DocumentsContract.deleteDocument(contentResolver, u) else contentResolver.delete(u, null, null) } catch (e: Exception) { }; File(filesDir, "parts/" + d.id).deleteRecursively(); items.remove(d); scheduleSaveItems(); refreshDl(); toast("Deleted") }
+           private fun openPage(d: DlItem) { val u = if (d.page.isNotEmpty()) d.page else d.link; if (u.isEmpty()) { toast("No page saved"); return }; hidePages(); newTab(); showTab(tabs.size - 1); open(u) }
+           private fun cookieText(link: String, profile: String): String? { if (!cookiesOn) return null; val host = Uri.parse(link).host ?: return null; if (!host.endsWith("youtube.com") && host != "youtu.be") return null; val raw = cookiesFor(profile).getCookie("https://www.youtube.com") ?: return null; val sb = StringBuilder("# Netscape HTTP Cookie File\n"); for (part in raw.split(";")) { val kv = part.trim().split("=", limit = 2); if (kv.size == 2 && kv[0].isNotEmpty()) sb.append(".youtube.com\tTRUE\t/\tTRUE\t2000000000\t${kv[0]}\t${kv[1]}\n") }; return sb.toString() }
+           private fun ui() { if (dlPage.visibility != View.VISIBLE) return; val now = System.currentTimeMillis(); val prev = lastUiUpdate.get(); if (now - prev >= 450 && lastUiUpdate.compareAndSet(prev, now)) runOnUiThread { if (dlPage.visibility == View.VISIBLE) refreshDl() } }
+
+           private fun runDownload(d: DlItem, cookies: String?, g: Int) {
+            if (d.stop != 0 || d.gen != g) return; d.state = 1; ui(); val dir = File(filesDir, "parts/" + d.id); val cf = File(cacheDir, "cookies" + d.id + ".txt")
+            try {
+             dir.mkdirs(); val req = YoutubeDLRequest(d.link); val tag = if (d.qtag.isEmpty() || d.qtag == "audio") "" else if (d.qtag == "auto") " [%(height)sp]" else " [${d.qtag}]"
+             req.addOption("-o", dir.absolutePath + "/" + d.prefix + "%(title).80s$tag.%(ext)s"); req.addOption("--no-playlist"); req.addOption("-N", "4"); if (!isYt(d.link) && d.page.isNotEmpty()) req.addOption("--referer", d.page); if (cookies != null) { cf.writeText(cookies); req.addOption("--cookies", cf.absolutePath) }
+             if (d.audio) { req.addOption("-x"); req.addOption("--audio-format", "mp3"); req.addOption("--audio-quality", "0") } else { req.addOption("-f", d.fmt); req.addOption("-S", "res,ext:mp4:m4a"); req.addOption("--merge-output-format", "mp4") }
+             YoutubeDL.getInstance().execute(req, d.id) { p, _, line -> if (d.gen == g) { if (p >= 0f) d.progress = p.toInt().coerceIn(0, 100); val m = SIZE_RE.find(line); if (m != null) d.sizeLabel = m.groupValues[2]; ui() } }
+             val f = (dir.listFiles() ?: emptyArray()).filter { !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") && !it.name.contains(".part-") }.maxByOrNull { it.length() } ?: throw Exception("No file was downloaded")
+             if (d.gen != g) return; d.title = f.nameWithoutExtension; saveFile(d, f); d.total = f.length(); d.state = 2; d.progress = 100; if (d.folder.isEmpty()) runOnUiThread { toast("Downloaded: " + d.title) }
+            } catch (e: Exception) { if (d.gen == g) { if (d.stop == 1) d.state = 4 else if (d.stop != 2) { d.state = 3; d.msg = cleanErr(e.message ?: "Unknown error") } } }
+            finally { if (d.state == 2 || d.stop == 2) dir.deleteRecursively(); cf.delete(); runOnUiThread { finishItem(d) } }
+           }
+
+           private fun ensureSafDir(rootTree: Uri, relFolder: String): Uri? {
+            var curId = DocumentsContract.getTreeDocumentId(rootTree); var curUri = DocumentsContract.buildDocumentUriUsingTree(rootTree, curId)
+            for (seg in relFolder.split("/").filter { it.isNotEmpty() }) {
+             var foundId: String? = null
+             contentResolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(rootTree, curId), arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null)?.use { c -> while (c.moveToNext()) if (c.getString(1) == seg && c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) { foundId = c.getString(0); break } }
+             if (foundId != null) { curId = foundId!!; curUri = DocumentsContract.buildDocumentUriUsingTree(rootTree, curId) }
+             else { curUri = DocumentsContract.createDocument(contentResolver, curUri, DocumentsContract.Document.MIME_TYPE_DIR, seg) ?: return null; curId = DocumentsContract.getDocumentId(curUri) }
+            }
+            return curUri
+           }
+
+           private fun saveFile(d: DlItem, f: File) {
+            synchronized(saveLock) {
+             val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "application/octet-stream"
+             val cleanFolder = sanitizeFolder(d.folder); var uri: Uri? = null; val tree = prefs.getString("folder", "") ?: ""; val outName = uniqueSavedName(f.name, cleanFolder)
+             if (tree.isNotEmpty()) try { val t = Uri.parse(tree); val parent = if (cleanFolder.isEmpty()) DocumentsContract.buildDocumentUriUsingTree(t, DocumentsContract.getTreeDocumentId(t)) else ensureSafDir(t, cleanFolder); if (parent != null) { uri = DocumentsContract.createDocument(contentResolver, parent, mime, outName) } } catch (e: Exception) { uri = null }
+             if (uri == null) { val rel = if (cleanFolder.isEmpty()) Environment.DIRECTORY_DOWNLOADS else Environment.DIRECTORY_DOWNLOADS + "/" + cleanFolder; uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, outName); put(MediaStore.MediaColumns.MIME_TYPE, mime); put(MediaStore.MediaColumns.RELATIVE_PATH, rel) }) }
+             val u = uri ?: throw Exception("Could not create file in the download folder"); contentResolver.openOutputStream(u)?.use { out -> f.inputStream().use { it.copyTo(out) } }; d.uri = u.toString(); d.mime = mime; d.name = outName
+            }
+           }
+
+           private fun savedExists(name: String, folder: String): Boolean {
+            val cleanFolder = sanitizeFolder(folder); val tree = prefs.getString("folder", "") ?: ""
+            try {
+             if (tree.isNotEmpty()) {
+              val t = Uri.parse(tree); var curId = DocumentsContract.getTreeDocumentId(t)
+              for (seg in cleanFolder.split("/").filter { it.isNotEmpty() }) {
+               var found: String? = null
+               contentResolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(t, curId), arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null)?.use { c -> while (c.moveToNext()) if (c.getString(1) == seg && c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) { found = c.getString(0); break } }
+               val f2 = found ?: return false; curId = f2
+              }
+              var ex = false
+              contentResolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(t, curId), arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c -> while (c.moveToNext()) if (c.getString(0) == name) { ex = true; break } }
+              return ex
+             }
+             val rel = if (cleanFolder.isEmpty()) Environment.DIRECTORY_DOWNLOADS else Environment.DIRECTORY_DOWNLOADS + "/" + cleanFolder
+             var ex2 = false
+             contentResolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.MediaColumns._ID), MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + MediaStore.MediaColumns.RELATIVE_PATH + "=?", arrayOf(name, "$rel/"), null)?.use { c -> ex2 = c.moveToFirst() }
+             return ex2
+            } catch (e: Exception) { return false }
+           }
+           private fun uniqueSavedName(name: String, folder: String): String {
+            if (!savedExists(name, folder)) return name
+            val base = name.substringBeforeLast('.', name); val ext = if (name.contains('.')) "." + name.substringAfterLast('.') else ""
+            var n = 1; while (n < 500) { val cand = base + " (" + n + ")" + ext; if (!savedExists(cand, folder)) return cand; n++ }
+            return name
+           }
+           private fun baseKey(x: String) = x.replace(Regex("\\s*\\[[^\\]]*\\]\\s*\\z"), "").trim().lowercase(Locale.US)
+           private fun confirmAgain(name: String, yes: () -> Unit) { dlg().setTitle("Download file again?").setMessage("Do you want to download " + name + " again?").setPositiveButton("Download again") { _, _ -> yes() }.setNegativeButton("Cancel", null).show() }
+           private fun askDupThen(cands: List<DlItem>, go: (List<DlItem>) -> Unit) {
+            if (cands.isEmpty()) return
+            val snapshot = items.toList()
+            Thread {
+             val seen = HashSet<String>(); val dups = HashSet<DlItem>()
+             for (d in cands) {
+              var isDup = d.dup
+              if (d.kind == 1) { if (savedExists(d.name, d.folder)) isDup = true }
+              else { val b = baseKey(d.title); if (snapshot.any { it !== d && it.kind == 0 && it.state == 2 && it.folder == d.folder && baseKey(it.title) == b }) isDup = true }
+              val k = (if (d.kind == 1) d.name.lowercase(Locale.US) else baseKey(d.title)) + "|" + d.folder.lowercase(Locale.US)
+              if (!seen.add(k)) isDup = true
+              if (isDup) dups.add(d)
+             }
+             runOnUiThread {
+              if (dups.isEmpty()) { go(cands); return@runOnUiThread }
+              val msg = if (cands.size == 1) "Do you want to download " + cands[0].name.ifEmpty { cands[0].title } + " again?" else "" + dups.size + " of " + cands.size + " files already exist or have the same name. Download them again? They will be saved as name (1)."
+              dlg().setTitle("Download file again?").setMessage(msg).setCancelable(false).setPositiveButton("Download again") { _, _ -> go(cands) }.setNegativeButton("Cancel") { _, _ -> go(cands.filter { it !in dups }) }.show()
+             }
+            }.start()
+           }
+           private fun deleteExistingSaf(name: String, tree: Uri, parentDocId: String) { try { val ids = mutableListOf<String>(); contentResolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentDocId), arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c -> while (c.moveToNext()) if (c.getString(1) == name) ids.add(c.getString(0)) }; for (id in ids) DocumentsContract.deleteDocument(contentResolver, DocumentsContract.buildDocumentUriUsingTree(tree, id)) } catch (e: Exception) { } }
+           private fun deleteExistingMedia(name: String, relPath: String) { try { val base = MediaStore.Downloads.EXTERNAL_CONTENT_URI; val rows = mutableListOf<Long>(); contentResolver.query(base, arrayOf(MediaStore.MediaColumns._ID), MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + MediaStore.MediaColumns.RELATIVE_PATH + "=?", arrayOf(name, "$relPath/"), null)?.use { c -> while (c.moveToNext()) rows.add(c.getLong(0)) }; for (id in rows) contentResolver.delete(ContentUris.withAppendedId(base, id), null, null) } catch (e: Exception) { } }
+
+           private fun refreshDl() {
+            var active = 0; var hasFailed = false; var hasPaused = false; val filtered = ArrayList<DlItem>(); val wantActive = dlTab == 0
+            for (d in items) { val isDone = d.state == 2; if (!isDone) { active++; if (d.state == 3) hasFailed = true else if (d.state == 4) hasPaused = true }; if (isDone != wantActive) filtered.add(d) }
+            shownCache = filtered; val done = items.size - active; val a = findViewById<TextView>(R.id.tabActive); val b = findViewById<TextView>(R.id.tabDone)
+            a.text = "Downloading ($active)"; b.text = "Downloaded ($done)"; val accent = 0xFF2D7FF9.toInt()
+            for ((v, sel) in listOf(a to (dlTab == 0), b to (dlTab == 1))) { v.setTextColor(if (sel) accent else col.sec); v.setTypeface(null, if (sel) Typeface.BOLD else Typeface.NORMAL); v.background = if (sel) shape(col.card, 20) else null }
+            val retryBtn = findViewById<TextView>(R.id.dlRetryAll); if (dlTab == 0 && (hasFailed || hasPaused)) { retryBtn.text = if (hasFailed && !hasPaused) "Retry all" else "Resume all"; retryBtn.visibility = View.VISIBLE } else retryBtn.visibility = View.GONE
+            findViewById<TextView>(R.id.dlEmpty).text = if (dlTab == 0) "No active downloads" else "No downloaded files yet"; dlAdapter.notifyDataSetChanged()
+           }
+
+           private fun finishItem(d: DlItem) { if (d.state == 2) items.removeAll { it !== d && it.state == 2 && it.name == d.name && it.folder == d.folder }; scheduleSaveItems(); if (dlPage.visibility == View.VISIBLE) refreshDl() }
+
+           private fun flyToDownload() {
+            val root = findViewById<FrameLayout>(R.id.root); val target = findViewById<View>(R.id.bDl); val rl = IntArray(2); val tl = IntArray(2); root.getLocationOnScreen(rl); target.getLocationOnScreen(tl)
+            val size = dp(44); val v = ImageView(this).apply { setBackgroundResource(R.drawable.bg_fab); setImageResource(R.drawable.ic_download); setPadding(dp(10), dp(10), dp(10), dp(10)) }
+            val sx: Float; val sy: Float; if (fab.visibility == View.VISIBLE) { val fl = IntArray(2); fab.getLocationOnScreen(fl); sx = (fl[0] - rl[0] + (fab.width - size) / 2).toFloat(); sy = (fl[1] - rl[1] + (fab.height - size) / 2).toFloat() } else { sx = ((root.width - size) / 2).toFloat(); sy = root.height * 0.6f }
+            root.addView(v, FrameLayout.LayoutParams(size, size)); v.x = sx; v.y = sy
+            v.animate().x((tl[0] - rl[0] + (target.width - size) / 2).toFloat()).y((tl[1] - rl[1] + (target.height - size) / 2).toFloat()).scaleX(0.35f).scaleY(0.35f).alpha(0.4f).setDuration(750).setInterpolator(AccelerateDecelerateInterpolator()).withEndAction { root.removeView(v); target.animate().scaleX(1.3f).scaleY(1.3f).setDuration(120).withEndAction { target.animate().scaleX(1f).scaleY(1f).setDuration(120).start() }.start() }.start()
+           }
+
+           private fun startDirectNamed(url: String, titleHint: String, page: String, profile: String, folderPath: String, expectAudio: Boolean, uaHint: String? = null) {
+            val cleanTitle = sanitizeName(titleHint); val rawName = URLUtil.guessFileName(url, null, if (expectAudio) "audio/mpeg" else null); val ext = urlExt(url).let { if (it in AUDIO_EXTS) ".$it" else if (expectAudio) ".mp3" else "" }; val useCustom = !isJunkTitle(cleanTitle)
+            val finalName = if (useCustom) cleanTitle + ext.ifEmpty { "." + rawName.substringAfterLast('.', "mp3") } else rawName
+            val d = DlItem(if (useCustom) cleanTitle else rawName.substringBeforeLast("."), 0, 0, null, null, ""); d.kind = 1; d.link = url; d.page = page; d.profile = profile; d.ua = uaHint ?: currentWebUa(); d.name = finalName; d.folder = sanitizeFolder(folderPath); d.customName = useCustom; d.expectAudio = expectAudio
+            askDupThen(listOf(d)) { ok -> if (ok.isNotEmpty()) { items.add(0, d); dlTab = 0; flyToDownload(); toast("Downloading " + d.name); startRun(d) } }
+           }
+
+           private fun startDirect(url: String, ua: String?, cd: String?, mimeHint: String?, page: String, profile: String) {
+            val guessed = URLUtil.guessFileName(url, cd, mimeHint); val cleanHint = if (System.currentTimeMillis() - pendingClickTime < 5000) sanitizeName(pendingClickName) else ""
+            val isAudio = isAudioUrl(url) || (mimeHint?.lowercase()?.startsWith("audio/") == true) || urlExt(guessed) in AUDIO_EXTS; val useCustom = isAudio && !isJunkTitle(cleanHint)
+            val ext = urlExt(url).let { if (it in AUDIO_EXTS) ".$it" else "." + guessed.substringAfterLast('.', "mp3") }; val finalName = if (useCustom) cleanHint + ext else guessed
+            val d = DlItem(if (useCustom) cleanHint else guessed.substringBeforeLast("."), 0, 0, null, null, ""); d.kind = 1; d.link = url; d.page = page; d.profile = profile; d.ua = ua ?: currentWebUa(); d.name = finalName; d.customName = useCustom; d.expectAudio = isAudio
+            askDupThen(listOf(d)) { ok -> if (ok.isNotEmpty()) { items.add(0, d); dlTab = 0; flyToDownload(); toast("Downloading " + d.name); startRun(d) } }
+           }
+
+           private fun openFollow(start: String, ua: String?, offset: Long, profile: String, referer: String = ""): HttpURLConnection {
+            var url = start.trim().replace(" ", "%20")
+            for (hop in 0..10) {
+             val c = URL(url).openConnection() as HttpURLConnection; c.instanceFollowRedirects = false; c.connectTimeout = 20000; c.readTimeout = 30000
+             c.setRequestProperty("User-Agent", ua ?: MOBILE_UA); c.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"); c.setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+             if (referer.isNotEmpty()) c.setRequestProperty("Referer", referer); cookiesFor(profile).getCookie(url)?.let { c.setRequestProperty("Cookie", it) }; if (offset > 0) c.setRequestProperty("Range", "bytes=$offset-")
+             val code = c.responseCode; if (code in 300..399) { val loc = c.getHeaderField("Location") ?: throw Exception("Bad redirect"); url = URL(URL(url), loc).toString().replace(" ", "%20"); c.disconnect(); continue }
+             if (code !in 200..299) { c.disconnect(); throw HttpCodeException(code) }; return c
+            }
+            throw Exception("Too many redirects")
+           }
+
+           private fun audioExtFromMeta(cd: String?, url: String, ct: String): String {
+            val cdName = if (!cd.isNullOrEmpty()) URLUtil.guessFileName(url, cd, null) else ""; urlExt(cdName).let { if (it in AUDIO_EXTS) return ".$it" }; urlExt(url).let { if (it in AUDIO_EXTS) return ".$it" }
+            return when { ct.contains("flac") -> ".flac"; ct.contains("mp4") || ct.contains("aac") || ct.contains("m4a") -> ".m4a"; ct.contains("ogg") -> ".ogg"; ct.contains("wav") -> ".wav"; else -> ".mp3" }
+           }
+
+           inner class WvDlBridge {
+            @JavascriptInterface fun onMeta(tok: String, total: Long, ct: String) { if (tok != wvToken) return; val d = wvD ?: return; wvLastAct.set(System.currentTimeMillis()); if (total > 0) d.total = total; if (d.customName) d.name = sanitizeName(d.title).ifEmpty { "Track" } + audioExtFromMeta(null, d.link, ct) }
+            @JavascriptInterface fun onChunk(tok: String, b64: String) { if (tok != wvToken) return; val d = wvD ?: return; if (d.stop != 0 || d.gen != wvGen) return; wvLastAct.set(System.currentTimeMillis()); val bytes = Base64.decode(b64, Base64.DEFAULT); synchronized(wvFosLock) { wvFos?.write(bytes) }; wvDoneBytes += bytes.size; d.done = wvDoneBytes; if (d.total > 0) d.progress = (wvDoneBytes * 100 / d.total).toInt().coerceIn(0, 100); ui() }
+            @JavascriptInterface fun onDone(tok: String) { if (tok == wvToken) { wvLastAct.set(System.currentTimeMillis()); if (wvFinished.compareAndSet(false, true)) { wvCompleted = true; wvLatch?.countDown() } } }
+            @JavascriptInterface fun onFail(tok: String, msg: String) { if (tok == wvToken && wvFinished.compareAndSet(false, true)) { if (msg != "STOPPED") wvErr = msg; wvLatch?.countDown() } }
+            @JavascriptInterface fun shouldStop(tok: String) = if (tok != wvToken) true else (wvD?.let { it.stop != 0 || it.gen != wvGen } ?: true)
+           }
+
+           @SuppressLint("SetJavaScriptEnabled")
+           private fun downloadViaWebView(d: DlItem, g: Int, tmpFile: File): Boolean {
+            synchronized(wvDlLock) {
+             if (d.stop != 0 || d.gen != g) return false; val linkUri = Uri.parse(d.link); val linkHost = (linkUri.host ?: "").lowercase(Locale.US); val pageUri = if (d.page.isNotEmpty()) Uri.parse(d.page) else null
+             val originUrl = if (pageUri != null && linkHost.equals(pageUri.host, ignoreCase = true)) d.page else "${linkUri.scheme ?: "https"}://${linkUri.host ?: ""}/"
+             val token = "${d.id}_$g"; val latch = CountDownLatch(1); if (tmpFile.exists()) tmpFile.delete(); val fos = FileOutputStream(tmpFile, false)
+             wvD = d; wvGen = g; wvToken = token; synchronized(wvFosLock) { wvFos = fos }; wvLatch = latch; wvCompleted = false; wvErr = null; wvDoneBytes = 0L; wvLastAct.set(System.currentTimeMillis()); wvFinished.set(false)
+             val urlLiteral = JSONObject.quote(d.link); val tokLiteral = JSONObject.quote(token)
+             val fetchJs = """(async function(tok){try{var resp=null;for(var tries=0;tries<3;tries++){if(DL.shouldStop(tok)){DL.onFail(tok,'STOPPED');return;}resp=await fetch($urlLiteral,{credentials:'include'});if(resp.ok)break;if((resp.status===409||resp.status===429||resp.status===503)&&tries<2){await new Promise(function(r){setTimeout(r,(tries+1)*2000);});continue;}DL.onFail(tok,'Server returned HTTP '+resp.status);return;}var ct=(resp.headers.get('content-type')||'').toLowerCase();if(ct.indexOf('text/html')>=0){DL.onFail(tok,'Server returned webpage instead of MP3');return;}DL.onMeta(tok,parseInt(resp.headers.get('content-length')||'0',10)||0,ct);function u8ToB64(u8){var s='';for(var i=0;i<u8.length;i+=8192)s+=String.fromCharCode.apply(null,u8.subarray(i,Math.min(i+8192,u8.length)));return btoa(s);}function sendChunks(u8){for(var i=0;i<u8.length;i+=49152){if(DL.shouldStop(tok))return false;DL.onChunk(tok,u8ToB64(u8.subarray(i,Math.min(i+49152,u8.length))));}return true;}if(!resp.body||!resp.body.getReader){if(sendChunks(new Uint8Array(await resp.arrayBuffer())))DL.onDone(tok);else DL.onFail(tok,'STOPPED');return;}var reader=resp.body.getReader(),pending=[],pendingLen=0;function flush(){if(!pendingLen)return true;var m=new Uint8Array(pendingLen),o=0;for(var i=0;i<pending.length;i++){m.set(pending[i],o);o+=pending[i].length;}pending=[];pendingLen=0;return sendChunks(m);}while(true){if(DL.shouldStop(tok)){try{await reader.cancel();}catch(e){}DL.onFail(tok,'STOPPED');return;}var r=await reader.read();if(r.done){if(flush())DL.onDone(tok);else DL.onFail(tok,'STOPPED');return;}pending.push(r.value);pendingLen+=r.value.length;if(pendingLen>=49152&&!flush()){try{await reader.cancel();}catch(e){}DL.onFail(tok,'STOPPED');return;}}}catch(e){DL.onFail(tok,e&&e.message?e.message:'Download failed');}})($tokLiteral);"""
+             fun tryStartFetch(wv: WebView, attempt: Int) { if (wvFinished.get() || d.stop != 0 || d.gen != g || wvToken != token) return; wv.evaluateJavascript("document.documentElement.outerHTML.slice(0,2500)") { raw -> if (wvFinished.get() || wvToken != token) return@evaluateJavascript; val snippet = (JSONTokener(raw).nextValue() as? String) ?: ""; if ((snippet.length < 100 || isChallengeHtml(snippet)) && attempt < 6) mainHandler.postDelayed({ tryStartFetch(wv, attempt + 1) }, 1200) else { wvLastAct.set(System.currentTimeMillis()); wv.evaluateJavascript(fetchJs, null) } } }
+             runOnUiThread {
+              try {
+               if (dlWv != null && dlWvProfile == d.profile && dlWvHost == linkHost) { wvLastAct.set(System.currentTimeMillis()); dlWv!!.evaluateJavascript(fetchJs, null) }
+               else { try { dlWv?.destroy() } catch (e: Exception) { }; val wv = WebView(this@MainActivity); dlWv = wv; dlWvProfile = d.profile; dlWvHost = linkHost; if (d.profile.isNotEmpty() && multiProfile) try { WebViewCompat.setProfile(wv, d.profile) } catch (e: Exception) { }; applyWeb(wv); wv.addJavascriptInterface(WvDlBridge(), "DL"); wv.webViewClient = object : WebViewClient() { override fun onPageFinished(view: WebView?, url: String?) { if (!wvFinished.get() && wvToken == token) mainHandler.postDelayed({ if (!wvFinished.get() && wvToken == token && view != null) tryStartFetch(view, 0) }, 300) } }; wv.loadUrl(originUrl) }
+              } catch (e: Exception) { if (wvFinished.compareAndSet(false, true)) { wvErr = e.message ?: "WebView init error"; latch.countDown() } }
+             }
+             try { while (!latch.await(1500, TimeUnit.MILLISECONDS)) { if (d.stop != 0 || d.gen != g) break; if (System.currentTimeMillis() - wvLastAct.get() > 35000) { wvErr = "Download timed out"; break } } }
+             finally { wvFinished.set(true); wvToken = ""; synchronized(wvFosLock) { wvFos = null; try { fos.flush() } catch (e: Exception) { }; try { fos.close() } catch (e: Exception) { } } }
+             if (d.stop != 0 || d.gen != g) return false; if (!wvCompleted) { if (wvErr?.contains("HTTP 403") == true) dlWvHost = ""; throw Exception(wvErr ?: "Download failed") }; try { Thread.sleep(350) } catch (e: Exception) { }; return true
+            }
+           }
+
+           private fun runDirect(d: DlItem, g: Int) {
+            if (d.stop != 0 || d.gen != g) return; d.state = 1; ui(); val dir = File(filesDir, "parts/" + d.id)
+            try {
+             dir.mkdirs(); val tmpFile = File(dir, "part.bin"); var completed = false; val host = (Uri.parse(d.link).host ?: "").lowercase(Locale.US); var useWv = host in wvOnlyHosts
+             if (!useWv) {
+              try {
+               var offset = if (tmpFile.exists()) tmpFile.length() else 0L; var conn = openFollow(d.link, d.ua, offset, d.profile, d.page); var ct = (conn.contentType ?: "").lowercase(Locale.US)
+               if (d.expectAudio && ct.contains("text/html")) {
+                val html = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText().take(200000) }; val base = conn.url.toString(); conn.disconnect(); val doc = Jsoup.parse(html, base)
+                var redir = doc.selectFirst("meta[http-equiv=refresh]")?.attr("content")?.substringAfter("url=", "")?.trim('"', '\'', ' ') ?: ""
+                if (redir.isEmpty()) redir = doc.select("a[href], source[src], audio[src]").map { it.absUrl(if (it.hasAttr("href")) "href" else "src") }.firstOrNull { isAudioUrl(it) } ?: ""
+                if (redir.isEmpty()) throw Exception("Server returned webpage instead of MP3")
+                offset = 0L; conn = openFollow(URL(URL(base), redir).toString(), d.ua, 0L, d.profile, base); ct = (conn.contentType ?: "").lowercase(Locale.US); if (ct.contains("text/html")) { conn.disconnect(); throw Exception("Server returned webpage instead of MP3") }
+               }
+               if (offset == 0L && d.customName) d.name = sanitizeName(d.title).ifEmpty { "Track" } + audioExtFromMeta(conn.getHeaderField("Content-Disposition"), conn.url.toString(), ct)
+               val append = offset > 0 && conn.responseCode == 206; if (!append) offset = 0L; val len = conn.contentLengthLong; if (len > 0) d.total = offset + len; var done = offset
+               conn.inputStream.use { ins -> FileOutputStream(tmpFile, append).use { out -> val buf = ByteArray(262144); while (true) { val n = ins.read(buf); if (n < 0) { completed = true; break }; if (d.stop != 0 || d.gen != g) break; out.write(buf, 0, n); done += n; d.done = done; if (d.total > 0) d.progress = (done * 100 / d.total).toInt().coerceIn(0, 100); ui() } } }
+               conn.disconnect()
+              } catch (e: HttpCodeException) { if (e.code in WV_FALLBACK_CODES) { if (host.isNotEmpty()) wvOnlyHosts.add(host); useWv = true } else throw e }
+             }
+             if (useWv) completed = downloadViaWebView(d, g, tmpFile)
+             if (completed) { if (d.gen != g) return; val finalFile = File(dir, sanitizeName(d.name).ifEmpty { "download.bin" }); if (finalFile.exists()) finalFile.delete(); if (!tmpFile.renameTo(finalFile)) { tmpFile.copyTo(finalFile, overwrite = true); tmpFile.delete() }; saveFile(d, finalFile); d.total = finalFile.length(); d.done = d.total; if (!d.customName) d.title = finalFile.nameWithoutExtension; d.state = 2; d.progress = 100; if (d.folder.isEmpty()) runOnUiThread { toast("Downloaded: " + d.title) } } else if (d.gen == g && d.stop == 1) d.state = 4
+            } catch (e: Exception) { if (d.gen == g) { if (d.stop == 1) d.state = 4 else if (d.stop != 2) { d.state = 3; d.msg = (e.message ?: "Unknown error").take(300) } } }
+            finally { if (d.state == 2 || d.stop == 2) dir.deleteRecursively(); runOnUiThread { finishItem(d) } }
+           }
+
+           private fun openFile(d: DlItem) { try { startActivity(Intent(Intent.ACTION_VIEW).apply { setDataAndType(Uri.parse(d.uri), d.mime ?: "*/*"); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }) } catch (e: Exception) { toast("No app found to open this file") } }
+           private fun snapshotJson(): String { val a = JSONArray(); for (d in items) a.put(JSONObject().put("t", d.title).put("s", if (d.state == 0 || d.state == 1) 4 else d.state).put("u", d.uri ?: "").put("m", d.mime ?: "").put("g", d.msg).put("n", d.name).put("i", d.id).put("k", d.kind).put("l", d.link).put("p", d.page).put("a", d.audio).put("f", d.fmt).put("ua", d.ua ?: "").put("z", d.total).put("d", d.done).put("r", d.progress).put("v", d.vid).put("q", d.qkey).put("tg", d.qtag).put("pf", d.profile).put("fd", d.folder).put("cn", d.customName).put("ea", d.expectAudio).put("pre", d.prefix)); return a.toString() }
+           private fun saveItemsAsync() { val json = try { snapshotJson() } catch (e: Exception) { return }; saveExec.execute { try { val tmp = File(filesDir, "dl.json.tmp"); tmp.writeText(json, Charsets.UTF_8); tmp.renameTo(File(filesDir, "dl.json")) } catch (e: Exception) { } } }
+           private fun scheduleSaveItems() { if (savePending.compareAndSet(false, true)) mainHandler.postDelayed({ savePending.set(false); saveItemsAsync() }, 2500) }
+           private fun loadItems() { try { val f = File(filesDir, "dl.json"); val a = JSONArray(if (f.exists()) f.readText(Charsets.UTF_8) else prefs.getString("dl", "[]")); for (i in 0 until a.length()) { val o = a.getJSONObject(i); var st = o.getInt("s"); if (st == 0 || st == 1) st = 4; val it2 = DlItem(o.getString("t"), st, o.optInt("r", 100), o.optString("u"), o.optString("m"), o.optString("g")); it2.name = o.optString("n"); val id = o.optString("i"); if (id.isNotEmpty()) it2.id = id; it2.kind = o.optInt("k", 0); it2.link = o.optString("l"); it2.page = o.optString("p"); it2.audio = o.optBoolean("a", false); it2.fmt = o.optString("f", "bv*+ba/b"); val ua = o.optString("ua"); it2.ua = if (ua.isEmpty()) null else ua; it2.total = o.optLong("z", 0L); it2.done = o.optLong("d", 0L); it2.vid = o.optString("v"); it2.qkey = o.optString("q"); it2.qtag = o.optString("tg"); it2.profile = o.optString("pf"); it2.folder = o.optString("fd"); it2.customName = o.optBoolean("cn", false); it2.expectAudio = o.optBoolean("ea", false); it2.prefix = o.optString("pre"); items.add(it2) } } catch (e: Exception) { } }
+           private fun updateEngine(manual: Boolean) { try { val r = YoutubeDL.getInstance().updateYoutubeDL(application, YoutubeDL.UpdateChannel.NIGHTLY); if (manual) runOnUiThread { toast("Engine update: $r") } } catch (e: Exception) { if (manual) runOnUiThread { toast("Update failed: ${e.message}") } } }
+           private fun progressText(d: DlItem): String { if (d.kind == 1) return if (d.total > 0) "${fmtSize(d.done)} / ${fmtSize(d.total)} (${d.progress}%)" else fmtSize(d.done); var s = "${d.progress}%"; if (d.sizeLabel.isNotEmpty()) s += " of ${d.sizeLabel}"; if (d.total > 0) s += "  (total ~${fmtSize(d.total)})"; return s }
+           private fun statusText(d: DlItem) = when (d.state) { 0 -> "Waiting..."; 1 -> "Downloading - ${progressText(d)}"; 4 -> "Paused - ${progressText(d)}"; 2 -> "Downloaded" + (if (d.total > 0) " - ${fmtSize(d.total)}" else "") + " - tap to open"; else -> "Failed: ${d.msg}" }
+           private fun act(label: String, color: Int = 0xFF2D7FF9.toInt(), f: () -> Unit) = TextView(this).apply { text = label; textSize = 14f; setTextColor(color); setPadding(0, dp(10), dp(24), dp(4)); isFocusable = false; setOnClickListener { f() } }
+
+           inner class DlAdapter : BaseAdapter() {
+            override fun getCount() = shownCache.size; override fun getItem(position: Int) = shownCache[position]; override fun getItemId(position: Int) = position.toLong()
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+             val d = shownCache[position]; val box: LinearLayout; val h: DlHolder
+             if (convertView == null) {
+              box = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(8)) }
+              val t = TextView(this@MainActivity).apply { textSize = 16f; maxLines = 2 }; val s = TextView(this@MainActivity).apply { textSize = 13f }; val pb = ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }; val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+              val btnAct = act("") { }; val btnOpen = act("Open page") { }; val btnDel = act("Delete", 0xFFE5534B.toInt()) { }; row.addView(btnAct); row.addView(btnOpen); row.addView(btnDel); box.addView(t); box.addView(s); box.addView(pb); box.addView(row); h = DlHolder(t, s, pb, btnAct, btnOpen, btnDel); box.tag = h
+             } else { box = convertView as LinearLayout; h = box.tag as DlHolder }
+             h.title.setTextColor(col.text); h.title.text = d.title; h.sub.setTextColor(col.sec); h.sub.text = (if (d.folder.isNotEmpty()) d.folder + "\n" else "") + statusText(d)
+             if (d.state == 0 || d.state == 1 || d.state == 4) { h.pb.visibility = View.VISIBLE; h.pb.progress = d.progress } else h.pb.visibility = View.GONE
+             when (d.state) {
+              0, 1 -> { h.btnAct.visibility = View.VISIBLE; h.btnAct.text = "Pause"; h.btnAct.setOnClickListener { pauseItem(d) } }
+              4 -> { h.btnAct.visibility = View.VISIBLE; h.btnAct.text = "Resume"; h.btnAct.setOnClickListener { startRun(d) } }
+              3 -> { h.btnAct.visibility = View.VISIBLE; h.btnAct.text = "Retry"; h.btnAct.setOnClickListener { startRun(d) } }
+              else -> h.btnAct.visibility = View.GONE
+             }
+             h.btnOpen.setOnClickListener { openPage(d) }; h.btnDel.setOnClickListener { askDelete(d) }; return box
+            }
+           }
+          }
+          EOF_FILE
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/ic_launcher_foreground.xml <<'EOF_FILE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108"><path android:fillColor="#1F5FBF" android:pathData="M22,54a32,32 0 1,0 64,0a32,32 0 1,0 -64,0z"/><path android:fillColor="#3DA24A" android:pathData="M32,38C36,32 44,32 46,38C48,44 42,48 44,54C40,58 34,54 32,48z"/><path android:fillColor="#3DA24A" android:pathData="M60,36C66,32 76,36 76,44C76,50 70,52 68,58C64,56 62,50 60,46z"/><path android:fillColor="#3DA24A" android:pathData="M44,68C50,64 58,66 62,72C58,78 50,80 44,74z"/><path android:strokeColor="#66FFFFFF" android:strokeWidth="0.8" android:pathData="M54,22C40,34 40,74 54,86C68,74 68,34 54,22M22,54H86M27,40H81M27,68H81"/><path android:strokeColor="#FFFFFF" android:strokeWidth="1.6" android:pathData="M22,54a32,32 0 1,0 64,0a32,32 0 1,0 -64,0z"/><path android:strokeColor="#0A2A5C" android:strokeWidth="8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M30,64L36,44L42,64M32.5,57H39.5M48,44V64M48,44H53C58.5,44 58.5,53.5 53,53.5H48M48,53.5H54C60,53.5 60,64 54,64H48M66,44V64M78,44V64M66,54H78"/><path android:strokeColor="#FFFFFF" android:strokeWidth="4.4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M30,64L36,44L42,64M32.5,57H39.5M48,44V64M48,44H53C58.5,44 58.5,53.5 53,53.5H48M48,53.5H54C60,53.5 60,64 54,64H48M66,44V64M78,44V64M66,54H78"/></vector>
+          EOF_FILE
+          cat > app/src/main/res/drawable/ic_logo.xml <<'EOF_FILE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="150dp" android:height="150dp" android:viewportWidth="64" android:viewportHeight="64"><group android:translateX="-22" android:translateY="-22"><path android:fillColor="#1F5FBF" android:pathData="M22,54a32,32 0 1,0 64,0a32,32 0 1,0 -64,0z"/><path android:fillColor="#3DA24A" android:pathData="M32,38C36,32 44,32 46,38C48,44 42,48 44,54C40,58 34,54 32,48z"/><path android:fillColor="#3DA24A" android:pathData="M60,36C66,32 76,36 76,44C76,50 70,52 68,58C64,56 62,50 60,46z"/><path android:fillColor="#3DA24A" android:pathData="M44,68C50,64 58,66 62,72C58,78 50,80 44,74z"/><path android:strokeColor="#66FFFFFF" android:strokeWidth="0.8" android:pathData="M54,22C40,34 40,74 54,86C68,74 68,34 54,22M22,54H86M27,40H81M27,68H81"/><path android:strokeColor="#FFFFFF" android:strokeWidth="1.6" android:pathData="M22,54a32,32 0 1,0 64,0a32,32 0 1,0 -64,0z"/><path android:strokeColor="#0A2A5C" android:strokeWidth="8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M30,64L36,44L42,64M32.5,57H39.5M48,44V64M48,44H53C58.5,44 58.5,53.5 53,53.5H48M48,53.5H54C60,53.5 60,64 54,64H48M66,44V64M78,44V64M66,54H78"/><path android:strokeColor="#FFFFFF" android:strokeWidth="4.4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M30,64L36,44L42,64M32.5,57H39.5M48,44V64M48,44H53C58.5,44 58.5,53.5 53,53.5H48M48,53.5H54C60,53.5 60,64 54,64H48M66,44V64M78,44V64M66,54H78"/></group></vector>
+          EOF_FILE
+          mkdir -p app/src/main/res/values
+          cat > app/src/main/res/values/colors.xml <<'EOF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources><color name="ic_bg">#0A1F44</color></resources>
+          EOF_FILE
+          mkdir -p app/src/main/res/mipmap-anydpi-v26
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'EOF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@color/ic_bg"/><foreground android:drawable="@drawable/ic_launcher_foreground"/></adaptive-icon>
+          EOF_FILE
+
+      - name: Patch hidden file upload
+        run: |
+          python3 - <<'PY'
+          p='app/src/main/java/com/example/ytdl/MainActivity.kt'
+          s=open(p,encoding='utf-8').read()
+          a='if (mapped.size > 100) dlg().setTitle('
+          b='private fun readEntryBytes('
+          assert a in s and b in s
+          s=s.replace(a,'if (mapped.any { it.relPath.split("/").any { x -> x.startsWith(".") } }) uploadHiddenViaApi(mapped) else if (mapped.size > 100) dlg().setTitle(',1)
+          fn=r'''private fun uploadHiddenViaApi(mapped: List<UploadEntry>) {
+            val curUrl = tabs.getOrNull(cur)?.web?.url ?: ""
+            val repo = parseGithubUrl(curUrl).first; val branch = parseGithubUrl(curUrl).second
+            val segs = Uri.parse(curUrl).pathSegments ?: emptyList<String>()
+            val sub = if (segs.size > 4 && segs[2] == "upload") segs.drop(4).joinToString("/") else ""
+            val tok = prefs.getString("ghToken", "") ?: ""
+            if (repo.isEmpty()) { toast("Open the GitHub upload page first"); return }
+            if (tok.isEmpty()) { dlg().setTitle("Token needed").setMessage("Hidden files (.github, .gitignore) cannot be added on the GitHub web page. Enter your GitHub token once.").setPositiveButton("Enter token") { _, _ -> openGithubUploadDialog() }.setNegativeButton("Cancel", null).show(); return }
+            val files = if (sub.isEmpty()) mapped else mapped.map { UploadEntry("$sub/${it.relPath}", it.size, it.file, it.uri) }
+            dlg().setTitle("Upload via API").setMessage("${files.size} files (with hidden files) will be committed directly to $repo.").setPositiveButton("Upload") { _, _ -> runGithubUpload(files, repo, branch, "Upload folder", tok) }.setNegativeButton("Cancel", null).show()
+           }
+           '''
+          s=s.replace(b,fn+b,1)
+          open(p,'w',encoding='utf-8').write(s)
+          PY
+
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon -PvCode=$((100 + GITHUB_RUN_NUMBER))
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: abh-browser-APK
+          path: app/build/outputs/apk/debug/*.apk
