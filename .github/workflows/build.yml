@@ -88,7 +88,7 @@ jobs:
           plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
           android {
             namespace = "com.example.ytdl"; compileSdk = 34
-            defaultConfig { applicationId = "com.abh.browser"; minSdk = 29; targetSdk = 34; versionCode = (project.findProperty("vCode") as String?)?.toIntOrNull() ?: 1; versionName = "5.3"; ndk { abiFilters += listOf("arm64-v8a") } }
+            defaultConfig { applicationId = "com.abh.browser"; minSdk = 29; targetSdk = 34; versionCode = (project.findProperty("vCode") as String?)?.toIntOrNull() ?: 1; versionName = "5.4"; ndk { abiFilters += listOf("arm64-v8a") } }
             signingConfigs { create("abh") { storeFile = rootProject.file("abh.keystore"); storePassword = "abhbrowser"; keyAlias = "abh"; keyPassword = "abhbrowser" } }
             buildTypes { getByName("debug") { signingConfig = signingConfigs.getByName("abh") } }
             compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
@@ -107,6 +107,7 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET" />
+            <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
             <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
             <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
             <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -239,7 +240,7 @@ jobs:
                 <LinearLayout android:id="@+id/rowMaxDl" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Simultaneous downloads" android:textSize="17sp"/><TextView android:id="@+id/maxDlVal" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="3" android:textSize="13sp"/></LinearLayout>
                 <LinearLayout android:id="@+id/rowBattery" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Keep downloading in background" android:textSize="17sp"/><TextView android:id="@+id/batteryVal" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="" android:textSize="13sp"/></LinearLayout>
                 <LinearLayout android:id="@+id/rowUpdate" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Update downloader engine" android:textSize="17sp"/><TextView android:id="@+id/v2" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Run this if downloads fail" android:textSize="13sp"/></LinearLayout>
-                <LinearLayout android:id="@+id/rowAbout" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="ABH Browser" android:textSize="17sp"/><TextView android:id="@+id/v3" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Version 5.3 (tap for page info)" android:textSize="13sp"/></LinearLayout>
+                <LinearLayout android:id="@+id/rowAbout" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="ABH Browser" android:textSize="17sp"/><TextView android:id="@+id/v3" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Version 5.4 (tap for page info)" android:textSize="13sp"/></LinearLayout>
               </LinearLayout></ScrollView>
             </LinearLayout>
             <LinearLayout android:id="@+id/tabsPage" android:tag="bg" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:clickable="true" android:visibility="gone">
@@ -1870,7 +1871,56 @@ jobs:
             finally { if (d.state == 2 || d.stop == 2) dir.deleteRecursively(); runOnUiThread { finishItem(d) } }
            }
 
-           private fun openFile(d: DlItem) { try { startActivity(Intent(Intent.ACTION_VIEW).apply { setDataAndType(Uri.parse(d.uri), d.mime ?: "*/*"); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }) } catch (e: Exception) { toast("No app found to open this file") } }
+           private fun openFile(d: DlItem) {
+            val us = d.uri ?: ""; if (us.isEmpty()) { toast("File not found"); return }
+            val u = Uri.parse(us); val ext = (if (d.name.contains('.')) d.name.substringAfterLast('.') else "").lowercase(Locale.US)
+            val mime = d.mime ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
+            try {
+             if (ext == "apk" || mime == "application/vnd.android.package-archive") { installApk(u); return }
+             if (ext == "zip" || mime == "application/zip") { openZipSmart(u, mime); return }
+             openGeneric(u, mime)
+            } catch (e: Exception) { toast("Could not open this file") }
+           }
+           private fun openGeneric(u: Uri, mime: String) {
+            val v = Intent(Intent.ACTION_VIEW).apply { setDataAndType(u, mime); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            try { startActivity(Intent.createChooser(v, "Open with")) } catch (e: Exception) { toast("No app found to open this file") }
+           }
+           private fun installApk(u: Uri) {
+            if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+             toast("Allow 'Install unknown apps' for ABH Browser, then tap the file again")
+             try { startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + packageName))) } catch (e: Exception) { }
+             return
+            }
+            val i = Intent(Intent.ACTION_VIEW).apply { setDataAndType(u, "application/vnd.android.package-archive"); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK) }
+            try { startActivity(i) } catch (e: Exception) { toast("Could not open the installer: " + (e.message ?: "")) }
+           }
+           private fun openZipSmart(u: Uri, mime: String) {
+            Thread {
+             val apkNames = ArrayList<String>()
+             try { contentResolver.openInputStream(u)?.use { ins -> java.util.zip.ZipInputStream(ins).use { zis -> var ze = zis.nextEntry; while (ze != null) { if (!ze.isDirectory && ze.name.lowercase(Locale.US).endsWith(".apk")) apkNames.add(ze.name); ze = zis.nextEntry } } } } catch (e: Exception) { }
+             runOnUiThread {
+              if (apkNames.isEmpty()) openGeneric(u, mime)
+              else if (apkNames.size == 1) extractAndInstall(u, apkNames[0])
+              else dlg().setTitle("Install which APK?").setItems(apkNames.toTypedArray()) { _, i -> extractAndInstall(u, apkNames[i]) }.setNegativeButton("Cancel", null).show()
+             }
+            }.start()
+           }
+           private fun extractAndInstall(u: Uri, entryName: String) {
+            toast("Preparing the APK...")
+            Thread {
+             var out: Uri? = null
+             try {
+              val outName = sanitizeName(entryName.substringAfterLast('/')).ifEmpty { "app.apk" }
+              val cv = ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, outName); put(MediaStore.MediaColumns.MIME_TYPE, "application/vnd.android.package-archive"); put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS) }
+              val target = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv)
+              if (target != null) {
+               contentResolver.openInputStream(u)?.use { ins -> java.util.zip.ZipInputStream(ins).use { zis -> var ze = zis.nextEntry; while (ze != null) { if (ze.name == entryName) { contentResolver.openOutputStream(target)?.use { os -> zis.copyTo(os) }; break }; ze = zis.nextEntry } } }
+               out = target
+              }
+             } catch (e: Exception) { }
+             runOnUiThread { val o = out; if (o != null) installApk(o) else toast("Could not extract the APK") }
+            }.start()
+           }
            private fun snapshotJson(): String { val a = JSONArray(); for (d in items) a.put(JSONObject().put("t", d.title).put("s", if (d.state == 0 || d.state == 1) 4 else d.state).put("u", d.uri ?: "").put("m", d.mime ?: "").put("g", d.msg).put("n", d.name).put("i", d.id).put("k", d.kind).put("l", d.link).put("p", d.page).put("a", d.audio).put("f", d.fmt).put("ua", d.ua ?: "").put("z", d.total).put("d", d.done).put("r", d.progress).put("v", d.vid).put("q", d.qkey).put("tg", d.qtag).put("pf", d.profile).put("fd", d.folder).put("cn", d.customName).put("ea", d.expectAudio).put("pre", d.prefix)); return a.toString() }
            private fun saveItemsAsync() { val json = try { snapshotJson() } catch (e: Exception) { return }; saveExec.execute { try { val tmp = File(filesDir, "dl.json.tmp"); tmp.writeText(json, Charsets.UTF_8); tmp.renameTo(File(filesDir, "dl.json")) } catch (e: Exception) { } } }
            private fun scheduleSaveItems() { if (savePending.compareAndSet(false, true)) mainHandler.postDelayed({ savePending.set(false); saveItemsAsync() }, 2500) }
