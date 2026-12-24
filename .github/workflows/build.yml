@@ -88,7 +88,7 @@ jobs:
           plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
           android {
             namespace = "com.example.ytdl"; compileSdk = 34
-            defaultConfig { applicationId = "com.abh.browser"; minSdk = 29; targetSdk = 34; versionCode = (project.findProperty("vCode") as String?)?.toIntOrNull() ?: 1; versionName = "5.5"; ndk { abiFilters += listOf("arm64-v8a") } }
+            defaultConfig { applicationId = "com.abh.browser"; minSdk = 29; targetSdk = 34; versionCode = (project.findProperty("vCode") as String?)?.toIntOrNull() ?: 1; versionName = (project.findProperty("vName") as String?) ?: "5.5"; ndk { abiFilters += listOf("arm64-v8a") } }
             signingConfigs { create("abh") { storeFile = rootProject.file("abh.keystore"); storePassword = "abhbrowser"; keyAlias = "abh"; keyPassword = "abhbrowser" } }
             buildTypes { getByName("debug") { signingConfig = signingConfigs.getByName("abh") } }
             compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
@@ -116,8 +116,9 @@ jobs:
             <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
             <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
             <application android:allowBackup="true" android:largeHeap="true" android:requestLegacyExternalStorage="true" android:usesCleartextTraffic="true" android:label="ABH Browser" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/AppTheme">
-              <activity android:name="com.example.ytdl.MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode" android:windowSoftInputMode="adjustResize">
+              <activity android:name="com.example.ytdl.MainActivity" android:launchMode="singleTask" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode" android:windowSoftInputMode="adjustResize">
                 <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+                <intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="http" /><data android:scheme="https" /></intent-filter>
                 <intent-filter><action android:name="android.intent.action.SEND" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="text/plain" /></intent-filter>
               </activity>
             <service android:name="com.example.ytdl.DlService" android:exported="false" android:foregroundServiceType="dataSync" />
@@ -240,6 +241,7 @@ jobs:
                 <LinearLayout android:id="@+id/rowMaxDl" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Simultaneous downloads" android:textSize="17sp"/><TextView android:id="@+id/maxDlVal" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="3" android:textSize="13sp"/></LinearLayout>
                 <LinearLayout android:id="@+id/rowBattery" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Keep downloading in background" android:textSize="17sp"/><TextView android:id="@+id/batteryVal" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="" android:textSize="13sp"/></LinearLayout>
                 <LinearLayout android:id="@+id/rowUpdate" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Update downloader engine" android:textSize="17sp"/><TextView android:id="@+id/v2" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Run this if downloads fail" android:textSize="13sp"/></LinearLayout>
+                <LinearLayout android:id="@+id/rowDefault" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Default browser" android:textSize="17sp"/><TextView android:id="@+id/defaultVal" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="" android:textSize="13sp"/></LinearLayout>
                 <LinearLayout android:id="@+id/rowAbout" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="ABH Browser" android:textSize="17sp"/><TextView android:id="@+id/v3" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Version 5.5 (tap for page info)" android:textSize="13sp"/></LinearLayout>
               </LinearLayout></ScrollView>
             </LinearLayout>
@@ -457,7 +459,7 @@ jobs:
             click(R.id.rowOrientation) { dlg().setTitle("Screen orientation").setSingleChoiceItems(arrayOf("Auto (follow phone)", "Landscape", "Portrait"), orient) { d, i -> orient = i; prefs.edit().putInt("orient", i).apply(); d.dismiss(); applyOrientation() }.show() }
             click(R.id.rowDesktop) { toggleDesktop() }; click(R.id.rowCookies) { cookiesOn = !cookiesOn; prefs.edit().putBoolean("cookies", cookiesOn).apply(); updateSettingsUi() }
             click(R.id.rowDMethod) { dlg().setTitle("Desktop method").setSingleChoiceItems(arrayOf("Scaled - full desktop width", "Native - uses viewport tag"), dmethod) { d, i -> dmethod = i; prefs.edit().putInt("dmethod", i).apply(); d.dismiss(); for (t in tabs) { applyWeb(t.web); layoutWeb(t.web) }; if (!tabs[cur].home) tabs[cur].web.reload(); tabs[cur].mode = curMode(); updateSettingsUi() }.show() }
-            click(R.id.rowAbout) { debugInfo() }
+            click(R.id.rowAbout) { debugInfo() }; click(R.id.rowDefault) { askDefaultBrowser() }
             click(R.id.rowDeskLayer) { val c1 = prefs.getInt("dlayer", 1).coerceIn(0, 2); dlg().setTitle("Desktop mode rendering").setSingleChoiceItems(arrayOf("Normal", "Hardware layer (try first)", "Software layer (slow, try if blank)"), c1) { d, i -> prefs.edit().putInt("dlayer", i).apply(); d.dismiss(); for (t in tabs) layoutWeb(t.web); updateSettingsUi(); toast("Now reload the page") }.show() }
             click(R.id.rowMaxDl) { val c0 = prefs.getInt("maxdl", 3).coerceIn(1, 10); dlg().setTitle("Simultaneous downloads").setSingleChoiceItems(Array(10) { (it + 1).toString() }, c0 - 1) { d, i -> prefs.edit().putInt("maxdl", i + 1).apply(); applyMaxDl(); d.dismiss(); updateSettingsUi(); toast("${i + 1} downloads at a time") }.show() }
             click(R.id.rowBattery) { try { val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager; if (pm.isIgnoringBatteryOptimizations(packageName)) toast("Already allowed") else startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) } catch (e: Exception) { try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (e2: Exception) { toast("Open phone Settings > Battery") } } }
@@ -465,11 +467,25 @@ jobs:
             setupFab(); restoreTabs(); fillOldTimes(); cleanupProfiles(); applyMaxDl(); askNotifPerm(); mainHandler.postDelayed(ticker, 1500); content.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, orr, ob -> if (r - l != orr - ol || b - t != ob - ot) for (tb in tabs) layoutWeb(tb.web) }
             if (!multiProfile && !prefs.getBoolean("mpWarned", false)) { prefs.edit().putBoolean("mpWarned", true).apply(); toast("Update Android System WebView for per-tab logins.") }
             applyOrientation(); applyTheme()
-            if (intent?.action == Intent.ACTION_SEND) { val txt = intent.getStringExtra(Intent.EXTRA_TEXT) ?: ""; open(Regex("https?://\\S+").find(txt)?.value ?: txt) }
+            if (savedInstanceState == null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) openIncoming(intent)
             Thread { try { YoutubeDL.getInstance().init(application); FFmpeg.getInstance().init(application); ready = true } catch (e: Exception) { runOnUiThread { toast("Init failed: ${e.message}") } }; if (ready) updateEngine(false) }.start()
            }
 
            override fun onDestroy() { activeBatchCancel?.set(true); try { dlWv?.destroy() } catch (e: Exception) { }; dlWv = null; if (items.none { it.state == 0 || it.state == 1 } && scanCount.get() == 0) { mainHandler.removeCallbacks(ticker); try { stopService(Intent(this, DlService::class.java)) } catch (e: Exception) { } }; super.onDestroy() }
+           override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); openIncoming(intent) }
+           private fun openIncoming(i: Intent) {
+            val txt = when (i.action) { Intent.ACTION_VIEW -> i.dataString ?: ""; Intent.ACTION_SEND -> i.getStringExtra(Intent.EXTRA_TEXT) ?: ""; else -> "" }
+            if (txt.isBlank()) return
+            hideCustom(); hidePages()
+            if (!tabs[cur].home) { captureThumb(tabs[cur]); newTab(); showTab(tabs.size - 1) }
+            open(Regex("https?://\\S+").find(txt)?.value ?: txt)
+           }
+           private fun isDefaultBrowser(): Boolean = try { getSystemService(android.app.role.RoleManager::class.java).isRoleHeld(android.app.role.RoleManager.ROLE_BROWSER) } catch (e: Exception) { false }
+           private fun openDefaultAppsSettings() { try { startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) } catch (e: Exception) { toast("Open phone Settings > Default apps") } }
+           private fun askDefaultBrowser() {
+            if (isDefaultBrowser()) { openDefaultAppsSettings(); return }
+            try { startActivityForResult(getSystemService(android.app.role.RoleManager::class.java).createRequestRoleIntent(android.app.role.RoleManager.ROLE_BROWSER), 83) } catch (e: Exception) { openDefaultAppsSettings() }
+           }
            private fun click(id: Int, f: (View) -> Unit) { findViewById<View>(id).setOnClickListener { f(it) } }
            private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
            private fun dp(x: Int) = (x * resources.displayMetrics.density).toInt()
@@ -513,6 +529,8 @@ jobs:
             if (v is ImageButton) v.setColorFilter(col.text); if (v is ViewGroup) for (i in 0 until v.childCount) themeTree(v.getChildAt(i))
            }
            private fun updateSettingsUi() {
+            findViewById<TextView>(R.id.v3).text = "Version " + (try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "" }) + " (tap for page info)"
+            findViewById<TextView>(R.id.defaultVal).text = if (isDefaultBrowser()) "ABH Browser is the default" else "Tap to set ABH Browser as default"
             val folder = prefs.getString("folder", "") ?: ""
             findViewById<TextView>(R.id.folderVal).text = if (folder.isEmpty()) "Downloads (default)" else (Uri.parse(folder).lastPathSegment ?: folder)
             findViewById<TextView>(R.id.deskLayerVal).text = when (prefs.getInt("dlayer", 1)) { 0 -> "Normal"; 2 -> "Software layer"; else -> "Hardware layer" } + " - change this if desktop pages look cut or blank"
@@ -741,7 +759,7 @@ jobs:
            private val loginRe = Regex("(login|log-in|signin|sign-in|sign_in|signup|session|servicelogin|oauth|identifier|accounts\\.)", RegexOption.IGNORE_CASE)
            private fun openInChrome(u: String) {
             val i = Intent(Intent.ACTION_VIEW, Uri.parse(u))
-            try { startActivity(Intent(i).setPackage("com.android.chrome")) } catch (e: Exception) { try { startActivity(i) } catch (e2: Exception) { toast("No browser found") } }
+            try { startActivity(Intent(i).setPackage("com.android.chrome")) } catch (e: Exception) { try { startActivity(Intent.createChooser(i, "Open with").putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(android.content.ComponentName(this, MainActivity::class.java)))) } catch (e2: Exception) { toast("No browser found") } }
            }
            private fun googleHint(view: WebView, url: String) {
             val t = tabs.firstOrNull { it.web === view } ?: return
@@ -1461,7 +1479,8 @@ jobs:
            override fun onBackPressed() { if (customView != null) { hideCustom(); return }; if (dlPage.visibility == View.VISIBLE || setPage.visibility == View.VISIBLE || tabsPage.visibility == View.VISIBLE) { hidePages(); return }; val t = tabs[cur]; if (!t.home && t.web.canGoBack()) t.web.goBack() else if (!t.home) { t.home = true; refresh() } else super.onBackPressed() }
 
            override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-            if (requestCode == REQ_FILE) { fileCb?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data)); fileCb = null }
+            if (requestCode == 83) { if (isDefaultBrowser()) updateSettingsUi() else openDefaultAppsSettings() }
+            else if (requestCode == REQ_FILE) { fileCb?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data)); fileCb = null }
             else if (requestCode == REQ_TREE) { val u = data?.data; if (resultCode == RESULT_OK && u != null) { try { contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } catch (e: Exception) { }; prefs.edit().putString("folder", u.toString()).apply(); updateSettingsUi(); toast("Download folder changed") } }
             else if (requestCode == REQ_ALL_FILES) { if (hasStorageAccess()) showInAppFolderPicker(Environment.getExternalStorageDirectory()) else toast("Allow file access or use System picker") }
             else if (requestCode == REQ_WEB_TREE) { val u = data?.data; if (resultCode == RESULT_OK && u != null) handleSystemTree(u, true) }
@@ -2026,7 +2045,7 @@ jobs:
           PY
 
       - name: Build debug APK
-        run: gradle assembleDebug --no-daemon -PvCode=$((100 + GITHUB_RUN_NUMBER))
+        run: gradle assembleDebug --no-daemon -PvCode=$((100 + GITHUB_RUN_NUMBER)) -PvName=5.5.$GITHUB_RUN_NUMBER
 
       - uses: actions/upload-artifact@v4
         with:
