@@ -354,7 +354,7 @@ jobs:
           class HttpCodeException(val code: Int) : Exception("Server returned HTTP $code")
           class UploadEntry(val relPath: String, val size: Long, val file: File?, val uri: Uri?)
           class PickItem(val name: String, val isDir: Boolean, val size: Long, val file: File?, val uri: Uri?, val isBack: Boolean = false, var checked: Boolean = false)
-          class Tab(val web: WebView) { var sawLogin = false; var askedSave = false; var entry = ""; var mode = -1; var home = true; var profile = ""; var thumb: Bitmap? = null }
+          class Tab(val web: WebView) { var sawLogin = false; var askedSave = false; var entry = ""; var mode = -1; var lastSite = ""; var googleHinted = false; var home = true; var profile = ""; var thumb: Bitmap? = null }
           class DlItem(var title: String, @Volatile var state: Int, @Volatile var progress: Int, var uri: String?, var mime: String?, @Volatile var msg: String) {
            var name = ""; var id = nextDlId(); var kind = 0; var link = ""; var page = ""; var audio = false; var fmt = ""; var ua: String? = null
            @Volatile var total = 0L; @Volatile var done = 0L; @Volatile var sizeLabel = ""; @Volatile var stop = 0; @Volatile var gen = 0
@@ -665,7 +665,7 @@ jobs:
             w.setDownloadListener { url, userAgent, contentDisposition, mimetype, _ -> startDirect(url, userAgent, contentDisposition, mimetype, w.url ?: url, pf) }
             w.webViewClient = object : WebViewClient() {
              override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean { val u = request?.url?.toString() ?: return false; if (isAudioUrl(u)) { val th = if (System.currentTimeMillis() - pendingClickTime < 5000) pendingClickName else ""; startDirectNamed(u, th, view?.url ?: u, pf, "", true, view?.settings?.userAgentString ?: currentWebUa()); return true }; return false }
-             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) { if (view != null && url != null) loginWatch(view, url); if (view != null && tabs.getOrNull(cur)?.web == view && url != null) urlBox.setText(url); forceDesktopViewport(view); injectSiteHelper(view) }
+             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) { if (view != null && url != null) { loginWatch(view, url); googleHint(view, url) }; if (view != null && tabs.getOrNull(cur)?.web == view && url != null) urlBox.setText(url); forceDesktopViewport(view); injectSiteHelper(view) }
              override fun onPageCommitVisible(view: WebView?, url: String?) { if (desktop && view != null) applyWeb(view); forceDesktopViewport(view); injectSiteHelper(view) }
              override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) { if (view != null) mediaLog.remove(System.identityHashCode(view)) }
              override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): android.webkit.WebResourceResponse? {
@@ -739,6 +739,19 @@ jobs:
             cur = -1; showTab(tabs.indexOf(nt)); openDirect(url)
            }
            private val loginRe = Regex("(login|log-in|signin|sign-in|sign_in|signup|session|servicelogin|oauth|identifier|accounts\\.)", RegexOption.IGNORE_CASE)
+           private fun openInChrome(u: String) {
+            val i = Intent(Intent.ACTION_VIEW, Uri.parse(u))
+            try { startActivity(Intent(i).setPackage("com.android.chrome")) } catch (e: Exception) { try { startActivity(i) } catch (e2: Exception) { toast("No browser found") } }
+           }
+           private fun googleHint(view: WebView, url: String) {
+            val t = tabs.firstOrNull { it.web === view } ?: return
+            if (!url.startsWith("http")) return
+            if (Uri.parse(url).host != "accounts.google.com") { t.lastSite = url; t.googleHinted = false; return }
+            if (t.googleHinted || tabs.getOrNull(cur) !== t) return
+            t.googleHinted = true
+            val target = t.lastSite.ifEmpty { url }
+            dlg().setTitle("Google sign-in").setMessage("Google may block sign-in inside this app. Open the site in Chrome and sign in there?").setPositiveButton("Open in Chrome") { _, _ -> openInChrome(target) }.setNegativeButton("Stay here", null).show()
+           }
            private fun loginWatch(view: WebView, url: String) {
             val t = tabs.firstOrNull { it.web === view } ?: return
             if (!multiProfile || t.profile.isEmpty() || t.askedSave || t.home || !url.startsWith("http")) return
@@ -1477,9 +1490,11 @@ jobs:
             val pm = PopupMenu(ContextThemeWrapper(this, if (dark) android.R.style.Theme_Material else android.R.style.Theme_Material_Light), anchor)
             pm.menu.add(0, 1, 0, if (desktop) "Desktop mode: ON" else "Desktop mode: OFF"); pm.menu.add(0, 6, 1, if (orient == 1) "Landscape mode: ON" else "Landscape mode: OFF")
             pm.menu.add(0, 2, 2, "Downloads"); pm.menu.add(0, 7, 3, "Upload folder to GitHub"); pm.menu.add(0, 3, 4, "Bookmarks"); pm.menu.add(0, 4, 5, "Share link"); pm.menu.add(0, 5, 6, "Settings"); pm.menu.add(0, 8, 7, if (prefs.getBoolean("fabOn", true)) "Download button: ON" else "Download button: OFF"); pm.menu.add(0, 9, 8, "Save login for this site"); pm.menu.add(0, 10, 9, "Saved logins"); pm.menu.add(0, 11, 10, if (askLogin) "Ask login for ALL sites: ON" else "Ask login for ALL sites: OFF")
+            pm.menu.add(0, 12, 11, "Open in Chrome")
             pm.setOnMenuItemClickListener {
              when (it.itemId) {
               1 -> toggleDesktop()
+              12 -> { val u = if (tabs[cur].home) null else tabs[cur].web.url; if (u != null) openInChrome(u) else toast("Open a page first") }
               9 -> saveLoginDialog()
               10 -> manageLogins()
               11 -> { askLogin = !askLogin; prefs.edit().putBoolean("askLogin2", askLogin).apply(); toast(if (askLogin) "Will ask which login for every site" else "Will ask only for sites where you saved a login") }
