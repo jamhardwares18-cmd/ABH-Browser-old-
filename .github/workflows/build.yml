@@ -115,7 +115,7 @@ jobs:
             <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
             <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
             <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
-            <application android:allowBackup="true" android:largeHeap="true" android:requestLegacyExternalStorage="true" android:usesCleartextTraffic="true" android:label="ABH Browser" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/AppTheme">
+            <application android:allowBackup="true" android:largeHeap="true" android:requestLegacyExternalStorage="true" android:usesCleartextTraffic="true" android:label="ABH Browser (old)" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/AppTheme">
               <activity android:name="com.example.ytdl.MainActivity" android:launchMode="singleTask" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode" android:windowSoftInputMode="adjustResize">
                 <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
                 <intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="http" /><data android:scheme="https" /></intent-filter>
@@ -188,8 +188,8 @@ jobs:
               <FrameLayout android:id="@+id/content" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
                 <ScrollView android:id="@+id/home" android:tag="bg" android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true">
                   <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center_horizontal" android:padding="24dp">
-                    <ImageView android:tag="logo" android:layout_width="150dp" android:layout_height="150dp" android:layout_marginTop="40dp" android:src="@drawable/ic_logo" android:contentDescription="ABH Browser"/>
-                    <TextView android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:text="ABH Browser" android:textSize="30sp" android:textStyle="bold"/>
+                    <ImageView android:tag="logo" android:layout_width="150dp" android:layout_height="150dp" android:layout_marginTop="40dp" android:src="@drawable/ic_logo" android:contentDescription="ABH Browser (old)"/>
+                    <TextView android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:text="ABH Browser (old)" android:textSize="30sp" android:textStyle="bold"/>
                     <EditText android:id="@+id/homeSearch" android:tag="outline" android:layout_height="56dp" android:background="@drawable/bg_outline" android:hint="Search or type URL" android:textSize="16sp" android:singleLine="true" android:inputType="textUri" android:imeOptions="actionGo" android:paddingStart="18dp" android:paddingEnd="18dp" android:layout_width="match_parent" android:layout_marginTop="32dp"/>
                     <TextView android:tag="sec" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="28dp" android:layout_marginBottom="8dp" android:text="Quick links" android:textSize="18sp"/>
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
@@ -242,7 +242,7 @@ jobs:
                 <LinearLayout android:id="@+id/rowBattery" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Keep downloading in background" android:textSize="17sp"/><TextView android:id="@+id/batteryVal" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="" android:textSize="13sp"/></LinearLayout>
                 <LinearLayout android:id="@+id/rowUpdate" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Update downloader engine" android:textSize="17sp"/><TextView android:id="@+id/v2" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Run this if downloads fail" android:textSize="13sp"/></LinearLayout>
                 <LinearLayout android:id="@+id/rowDefault" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Default browser" android:textSize="17sp"/><TextView android:id="@+id/defaultVal" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="" android:textSize="13sp"/></LinearLayout>
-                <LinearLayout android:id="@+id/rowAbout" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="ABH Browser" android:textSize="17sp"/><TextView android:id="@+id/v3" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Version 5.5 (tap for page info)" android:textSize="13sp"/></LinearLayout>
+                <LinearLayout android:id="@+id/rowAbout" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="ABH Browser (old)" android:textSize="17sp"/><TextView android:id="@+id/v3" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Version 5.5 (tap for page info)" android:textSize="13sp"/></LinearLayout>
               </LinearLayout></ScrollView>
             </LinearLayout>
             <LinearLayout android:id="@+id/tabsPage" android:tag="bg" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:clickable="true" android:visibility="gone">
@@ -381,7 +381,7 @@ jobs:
            val nm = c.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
            if (nm.getNotificationChannel("dl") == null) nm.createNotificationChannel(android.app.NotificationChannel("dl", "Downloads", android.app.NotificationManager.IMPORTANCE_LOW))
            val pi = android.app.PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP), android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
-           return android.app.Notification.Builder(c, "dl").setContentTitle("ABH Browser").setContentText(text).setSmallIcon(R.drawable.ic_download).setContentIntent(pi).setOngoing(true).setOnlyAlertOnce(true).build()
+           return android.app.Notification.Builder(c, "dl").setContentTitle("ABH Browser (old)").setContentText(text).setSmallIcon(R.drawable.ic_download).setContentIntent(pi).setOngoing(true).setOnlyAlertOnce(true).build()
           }
           class DlService : android.app.Service() {
            private var wl: android.os.PowerManager.WakeLock? = null
@@ -530,7 +530,7 @@ jobs:
            }
            private fun updateSettingsUi() {
             findViewById<TextView>(R.id.v3).text = "Version " + (try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "" }) + " (tap for page info)"
-            findViewById<TextView>(R.id.defaultVal).text = if (isDefaultBrowser()) "ABH Browser is the default" else "Tap to set ABH Browser as default"
+            findViewById<TextView>(R.id.defaultVal).text = if (isDefaultBrowser()) "ABH Browser (old) is the default" else "Tap to set ABH Browser (old) as default"
             val folder = prefs.getString("folder", "") ?: ""
             findViewById<TextView>(R.id.folderVal).text = if (folder.isEmpty()) "Downloads (default)" else (Uri.parse(folder).lastPathSegment ?: folder)
             findViewById<TextView>(R.id.deskLayerVal).text = when (prefs.getInt("dlayer", 1)) { 0 -> "Normal"; 2 -> "Software layer"; else -> "Hardware layer" } + " - change this if desktop pages look cut or blank"
@@ -1936,7 +1936,7 @@ jobs:
            }
            private fun installApk(u: Uri) {
             if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
-             toast("Allow 'Install unknown apps' for ABH Browser, then tap the file again")
+             toast("Allow 'Install unknown apps' for ABH Browser (old), then tap the file again")
              try { startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + packageName))) } catch (e: Exception) { }
              return
             }
